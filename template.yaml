@@ -1,0 +1,100 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: WarmRoute - match winter relief donors with needs and shelters
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Bedrock model used to parse free-text reports and explain matches
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 20
+    MemorySize: 256
+    Architectures: [arm64]
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref WarmRouteTable
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+
+Resources:
+  WarmRouteTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GSI1PK, AttributeType: S }
+        - { AttributeName: GSI1SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: status-urgency
+          KeySchema:
+            - { AttributeName: GSI1PK, KeyType: HASH }
+            - { AttributeName: GSI1SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+
+  WarmRouteApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: api.handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref WarmRouteTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:Converse]
+              Resource: "*"
+      Events:
+        CreateNeed:   { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /needs, Method: POST } }
+        CreateOffer:  { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /offers, Method: POST } }
+        UpsertShelter: { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /shelters, Method: POST } }
+        Parse:        { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /parse, Method: POST } }
+        Map:          { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /map, Method: GET } }
+        Matches:      { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /matches, Method: GET } }
+
+  MatcherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: matcher.handler
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref WarmRouteTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:Converse]
+              Resource: "*"
+      Events:
+        TableStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt WarmRouteTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+            MaximumRetryAttempts: 2
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName": ["INSERT"], "dynamodb": {"NewImage": {"type": {"S": ["NEED", "OFFER"]}}}}'
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the WarmRoute API
+    Value: !Sub "https://${WarmRouteApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Value: !Ref WarmRouteTable
