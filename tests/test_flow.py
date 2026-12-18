@@ -78,6 +78,11 @@ def test_need_offer_match(app):
     assert m["offers"][0]["items"]["blanket"] == 14  # 20 - 6 left for the next need
     assert len(m["matches"]) == 1 and "km" in m["matches"][0]["reason"]
 
+    s, d = call(api, "POST", f"/matches/{made[0]['id']}/deliver")
+    assert s == 200 and d["status"] == "delivered"
+    s, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert m["matchedNeeds"] == [] and m["matches"][0]["status"] == "delivered"
+
 
 def test_far_offer_not_matched(app):
     api, db, matcher = app

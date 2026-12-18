@@ -21,7 +21,7 @@ Built for WeMakeDevs Winter Hacks (AWS Builder Center).
 | DynamoDB + Streams | Single-table storage, triggers matching |
 | Bedrock (Amazon Nova Lite) | Parsing free-text reports, explaining matches |
 | SAM / CloudFormation | Infrastructure as code |
-| Amplify (coming) | Frontend hosting |
+| Amplify Hosting | Frontend hosting |
 | EventBridge + SNS (coming) | Cold-night alerts to volunteers |
 
 ## API
@@ -34,6 +34,7 @@ Built for WeMakeDevs Winter Hacks (AWS Builder Center).
 | POST | `/shelters` | `{"city","lat","lng","name","bedsTotal","bedsFree","stock"}` |
 | GET | `/map?city=delhi` | open needs, matched needs, offers, shelters, recent matches |
 | GET | `/matches?city=delhi` | recent matches for volunteers |
+| POST | `/matches/{id}/deliver` | volunteer marks a drop delivered |
 
 ## Run it
 
@@ -55,6 +56,20 @@ Tests (DynamoDB mocked with moto, no AWS needed):
 pip install boto3 "moto[dynamodb]" pytest
 pytest -q
 ```
+
+## Web app (`web/`)
+
+React + Vite + Leaflet. Report a need or offer in plain language, see it on the live map, and work through volunteer runs.
+
+```bash
+cd web
+npm install
+npm run dev            # demo mode: runs fully in the browser, no AWS needed
+```
+
+To use the real backend, create `web/.env` with `VITE_API_URL=<ApiUrl from sam deploy>` and restart `npm run dev`.
+
+Deploy to **AWS Amplify Hosting**: `npm run build`, zip the contents of `web/dist`, then in the Amplify console choose *Deploy without Git* and upload the zip.
 
 ## Data model
 

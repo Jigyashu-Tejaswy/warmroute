@@ -164,3 +164,25 @@ def update_status(item: dict, status: str, items_left: dict | None = None):
         ExpressionAttributeNames=names,
         ExpressionAttributeValues=values,
     )
+
+
+def deliver_match(match_id: str) -> dict | None:
+    """Mark a match delivered; mark its need delivered once it has nothing left to receive."""
+    resp = table().get_item(Key={"PK": f"MATCH#{match_id}", "SK": "META"})
+    match = resp.get("Item")
+    if not match:
+        return None
+    match = from_ddb(match)
+    table().update_item(
+        Key={"PK": match["PK"], "SK": "META"},
+        UpdateExpression="SET #s = :s, deliveredAt = :t",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":s": "delivered", ":t": now_iso()},
+    )
+    match["status"] = "delivered"
+    gh = geo.encode(match["drop"]["lat"], match["drop"]["lng"])
+    need_resp = table().get_item(Key={"PK": f"CITY#{match['city']}#GEO#{gh}", "SK": f"NEED#{match['needId']}"})
+    need = need_resp.get("Item")
+    if need and need.get("status") == "matched":
+        update_status(from_ddb(need), "delivered")
+    return match

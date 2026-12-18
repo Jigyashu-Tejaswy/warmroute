@@ -2,6 +2,8 @@
 
 Usage:  python scripts/seed.py https://<api-id>.execute-api.us-east-1.amazonaws.com
 Shelters first, then needs, then offers (so the matcher has needs to give to).
+Moolchand flyover (Shabnam's report) and the Hauz Khas RWA offer are left out on purpose:
+type them live in the demo video so judges see a match happen.
 """
 import json
 import sys
@@ -9,14 +11,16 @@ import time
 import urllib.request
 
 SHELTERS = [
-    {"name": "Night Shelter, Nizamuddin", "lat": 28.5893, "lng": 77.2507, "bedsTotal": 60, "bedsFree": 12, "stock": {"blanket": 4}},
-    {"name": "Night Shelter, Sarai Kale Khan", "lat": 28.5884, "lng": 77.2580, "bedsTotal": 80, "bedsFree": 25, "stock": {"blanket": 30}},
-    {"name": "Night Shelter, AIIMS", "lat": 28.5672, "lng": 77.2100, "bedsTotal": 100, "bedsFree": 3, "stock": {"blanket": 10}},
-    {"name": "Night Shelter, Kashmere Gate", "lat": 28.6675, "lng": 77.2280, "bedsTotal": 120, "bedsFree": 40, "stock": {"blanket": 15}},
+    # Names from DUSIB coverage (Deccan Herald 1 Jan 2026, ThePrint/PTI 21 Jan 2026); coordinates approximate.
+    {"name": "DUSIB shelter, Sarai Kale Khan", "lat": 28.5884, "lng": 77.2580, "bedsTotal": 60, "bedsFree": 8, "stock": {"blanket": 30}},
+    {"name": "DUSIB shelters near AIIMS (16 units)", "lat": 28.5672, "lng": 77.2100, "bedsTotal": 350, "bedsFree": 20, "stock": {"blanket": 40}},
+    {"name": "Patient-family shelter, RML Hospital", "lat": 28.6261, "lng": 77.2006, "bedsTotal": 200, "bedsFree": 35, "stock": {"blanket": 25}},
+    {"name": "Patient-family shelter, Lady Hardinge", "lat": 28.6345, "lng": 77.2096, "bedsTotal": 200, "bedsFree": 18, "stock": {"blanket": 12}},
+    {"name": "DUSIB shelter, Nizamuddin", "lat": 28.5893, "lng": 77.2507, "bedsTotal": 60, "bedsFree": 12, "stock": {"blanket": 4}},
+    {"name": "DUSIB shelter, Kashmere Gate", "lat": 28.6675, "lng": 77.2280, "bedsTotal": 120, "bedsFree": 40, "stock": {"blanket": 15}},
 ]
 
 NEEDS = [
-    {"lat": 28.5640, "lng": 77.2340, "text": "6 people sleeping under Moolchand flyover, 2 kids, need blankets"},
     {"lat": 28.5685, "lng": 77.2190, "items": {"blanket": 10, "food": 10}, "people": 10, "hasElderly": True,
      "note": "Patients' families outside AIIMS gate 2"},
     {"lat": 28.5830, "lng": 77.2470, "items": {"blanket": 4, "jacket": 2}, "people": 4, "hasChildren": True,
@@ -30,8 +34,6 @@ NEEDS = [
 ]
 
 OFFERS = [
-    {"lat": 28.5677, "lng": 77.2433, "donorName": "Rohit", "text": "I have 20 blankets in Lajpat Nagar, can drop by 9 pm"},
-    {"lat": 28.5494, "lng": 77.2001, "donorName": "Hauz Khas RWA", "items": {"blanket": 15, "food": 20}, "availableUntil": "22:00"},
     {"lat": 28.6300, "lng": 77.2170, "donorName": "CP Traders Association", "items": {"blanket": 10, "food": 10}},
     {"lat": 28.5810, "lng": 77.2400, "donorName": "Ananya", "items": {"socks": 30, "cap": 20, "jacket": 5}},
 ]

@@ -6,6 +6,7 @@ POST /offers    {"city","lat","lng", "text"? | structured}  -> saved offer
 POST /shelters  {"city","lat","lng","name","bedsTotal","bedsFree","stock"}
 GET  /map?city=delhi                                          -> open needs, open offers, shelters, recent matches
 GET  /matches?city=delhi                                      -> recent matches (volunteer runs)
+POST /matches/{id}/deliver                                    -> volunteer marks a drop delivered
 """
 import json
 
@@ -94,6 +95,14 @@ def handler(event, context):
         if route == "GET /matches":
             city = ((event.get("queryStringParameters") or {}).get("city") or "delhi").lower()
             return _resp(200, [_clean(i) for i in db.by_gsi(f"CITY#{city}#MATCH", limit=50, ascending=False)])
+
+        if event["requestContext"]["http"]["method"] == "POST" and event["rawPath"].startswith("/matches/") \
+                and event["rawPath"].endswith("/deliver"):
+            match_id = event["rawPath"].split("/")[2]
+            match = db.deliver_match(match_id)
+            if not match:
+                return _resp(404, {"error": "match not found"})
+            return _resp(200, _clean(match))
 
         return _resp(404, {"error": f"no route {route}"})
     except (KeyError, ValueError, json.JSONDecodeError) as exc:
