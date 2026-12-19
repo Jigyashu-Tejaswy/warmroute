@@ -1,19 +1,78 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "./api.js";
+import { t } from "./i18n.js";
 
 const EXAMPLES = {
   need: "6 log Moolchand flyover ke neeche, 2 bachche, kambal chahiye",
-  offer: "I have 20 blankets in Lajpat Nagar, can drop by 9 pm",
+  offer: "Hamare paas 15 razai aur 20 chai hai, aaj raat 11 baje tak",
 };
 
-export default function ReportForm({ kind, pin, onSaved }) {
+// Delhi-area bounding box for place search.
+const VIEWBOX = "76.84,28.88,77.35,28.40";
+
+const Speech = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+export default function ReportForm({ kind, pin, onPin, onSaved, lang }) {
+  const tr = (k) => t(lang, k);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-
+  const [msg, setMsg] = useState(null);
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState([]);
+  const [locMsg, setLocMsg] = useState("");
+  const [listening, setListening] = useState(false);
+  const recRef = useRef(null);
   const isNeed = kind === "need";
+
+  function useMyLocation() {
+    if (!navigator.geolocation) return setLocMsg(tr("noLocation"));
+    setLocMsg(tr("locating"));
+    navigator.geolocation.getCurrentPosition(
+      (p) => { onPin({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }, true); setLocMsg(""); },
+      () => setLocMsg(tr("noLocation")),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function search(e) {
+    e.preventDefault();
+    if (!q.trim()) return;
+    setLocMsg("");
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${VIEWBOX}&bounded=1&q=${encodeURIComponent(q)}`;
+      const r = await (await fetch(url, { headers: { "Accept-Language": lang === "hi" ? "hi,en" : "en" } })).json();
+      setResults(r);
+      if (!r.length) setLocMsg(tr("noResults"));
+    } catch {
+      setLocMsg(tr("noResults"));
+    }
+  }
+
+  function pick(r) {
+    onPin({ lat: +(+r.lat).toFixed(5), lng: +(+r.lon).toFixed(5), label: r.display_name.split(",").slice(0, 2).join(",") }, true);
+    setResults([]);
+    setQ(r.display_name.split(",")[0]);
+  }
+
+  function toggleMic() {
+    if (!Speech) return setMsg({ ok: false, text: tr("noMic") });
+    if (listening) { recRef.current?.stop(); return; }
+    const rec = new Speech();
+    rec.lang = lang === "hi" ? "hi-IN" : "en-IN";
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const said = Array.from(e.results).map((r) => r[0].transcript).join(" ");
+      setText((prev) => (prev ? `${prev} ${said}` : said));
+      setPreview(null);
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
 
   async function doPreview() {
     if (!text.trim()) return;
@@ -21,7 +80,7 @@ export default function ReportForm({ kind, pin, onSaved }) {
     try {
       setPreview(await api.parse(text));
     } catch (e) {
-      setMsg(e.message);
+      setMsg({ ok: false, text: e.message });
     } finally {
       setBusy(false);
     }
@@ -29,20 +88,21 @@ export default function ReportForm({ kind, pin, onSaved }) {
 
   async function submit(e) {
     e.preventDefault();
-    if (!pin) return setMsg("Click the map to drop a pin first.");
-    if (!text.trim()) return setMsg("Describe the need or offer in a sentence.");
+    if (!pin) return setMsg({ ok: false, text: tr("needPin") });
+    if (!text.trim()) return setMsg({ ok: false, text: tr("needText") });
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     try {
       const body = { lat: pin.lat, lng: pin.lng, text };
+      if (pin.label) body.note = pin.label;
       if (!isNeed && name) body.donorName = name;
       const saved = isNeed ? await api.createNeed(body) : await api.createOffer(body);
-      setMsg(isNeed ? `Saved. Urgency ${saved.urgency}/100. The matcher is looking for nearby offers.` : "Saved. The matcher is assigning it to the most urgent needs nearby.");
+      setMsg({ ok: true, text: isNeed ? tr("savedNeed")(saved.urgency) : tr("savedOffer") });
       setText("");
       setPreview(null);
       onSaved();
     } catch (e2) {
-      setMsg(e2.message);
+      setMsg({ ok: false, text: e2.message });
     } finally {
       setBusy(false);
     }
@@ -50,47 +110,68 @@ export default function ReportForm({ kind, pin, onSaved }) {
 
   return (
     <form className="form" onSubmit={submit}>
-      <p className="hint">
-        {isNeed
-          ? "Seen people out in the cold? Describe it in any language, English, Hindi or Hinglish."
-          : "Have blankets, warm clothes or food to give? Say what and until when."}
-      </p>
+      <p className="hint">{isNeed ? tr("needHint") : tr("offerHint")}</p>
 
-      <label>1. Where? <span className={pin ? "ok" : "todo"}>{pin ? `Pin at ${pin.lat}, ${pin.lng}` : "Click the map"}</span></label>
+      <div className="step">
+        <div className="step-title"><span className="num">1</span>{tr("where")}</div>
+        <button type="button" className="big-btn" onClick={useMyLocation}>📍 {tr("useLocation")}</button>
+        <div className="searchrow">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("searchPlace")} onKeyDown={(e) => e.key === "Enter" && search(e)} />
+          <button type="button" onClick={search} aria-label="Search">🔎</button>
+        </div>
+        {results.length > 0 && (
+          <ul className="results">
+            {results.map((r) => (
+              <li key={r.place_id}><button type="button" onClick={() => pick(r)}>{r.display_name.split(",").slice(0, 3).join(",")}</button></li>
+            ))}
+          </ul>
+        )}
+        <div className={pin ? "loc ok" : "loc todo"}>
+          {pin ? `✅ ${tr("pinSet")}${pin.label ? `: ${pin.label}` : ""}` : `👆 ${tr("orTap")}`}
+        </div>
+        {locMsg && <div className="small">{locMsg}</div>}
+      </div>
 
       {!isNeed && (
-        <label>
-          Your name or group
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hauz Khas RWA" />
-        </label>
+        <div className="step">
+          <label className="step-title" htmlFor="donor"><span className="num">·</span>{tr("yourName")}</label>
+          <input id="donor" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("namePh")} />
+        </div>
       )}
 
-      <label>
-        2. What's happening?
-        <textarea rows={4} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} placeholder={EXAMPLES[kind]} />
-      </label>
-      <button type="button" className="link" onClick={() => { setText(EXAMPLES[kind]); setPreview(null); }}>Use example</button>
-
-      <div className="row">
-        <button type="button" onClick={doPreview} disabled={busy || !text.trim()}>Preview with AI</button>
-        <button type="submit" className="primary" disabled={busy}>{isNeed ? "Report need" : "Offer help"}</button>
+      <div className="step">
+        <div className="step-title"><span className="num">2</span>{tr("what")}</div>
+        <div className="textwrap">
+          <textarea rows={3} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} placeholder={EXAMPLES[kind]} />
+          <button type="button" className={`mic ${listening ? "on" : ""}`} onClick={toggleMic} title={tr("speak")}>
+            {listening ? "⏺" : "🎤"}
+          </button>
+        </div>
+        {listening && <div className="small listening">{tr("listening")}</div>}
+        <div className="row">
+          <button type="button" className="link" onClick={() => { setText(EXAMPLES[kind]); setPreview(null); }}>{tr("example")}</button>
+          <button type="button" className="ghost" onClick={doPreview} disabled={busy || !text.trim()}>{tr("check")}</button>
+        </div>
       </div>
 
       {preview && (
         <div className="preview">
-          <div className="small">Understood as a <b>{preview.kind}</b> ({preview.parsedBy})</div>
+          <div className="small">{tr("understood")}:</div>
           <div className="chips">
             {Object.entries(preview.items).map(([k, v]) => <span key={k} className="chip">{v} × {k}</span>)}
-            {preview.people > 0 && <span className="chip">{preview.people} people</span>}
-            {preview.hasChildren && <span className="chip warn">children</span>}
-            {preview.hasElderly && <span className="chip warn">elderly</span>}
-            {preview.availableUntil && <span className="chip">until {preview.availableUntil}</span>}
+            {preview.people > 0 && <span className="chip">{preview.people} {tr("people")}</span>}
+            {preview.hasChildren && <span className="chip warn">{tr("children")}</span>}
+            {preview.hasElderly && <span className="chip warn">{tr("elderly")}</span>}
+            {preview.availableUntil && <span className="chip">{tr("until")} {preview.availableUntil}</span>}
           </div>
-          {preview.summary && <div className="small">{preview.summary}</div>}
         </div>
       )}
 
-      {msg && <div className="msg">{msg}</div>}
+      <button type="submit" className={`primary submit ${isNeed ? "need" : "offer"}`} disabled={busy}>
+        {isNeed ? `🆘 ${tr("reportBtn")}` : `🎁 ${tr("offerBtn")}`}
+      </button>
+
+      {msg && <div className={msg.ok ? "msg" : "msg bad"}>{msg.text}</div>}
     </form>
   );
 }

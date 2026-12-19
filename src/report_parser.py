@@ -75,33 +75,75 @@ def parse_with_bedrock(text: str) -> dict:
     return _normalise(_extract_json(out))
 
 
+DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+# Number words, only unambiguous ones (no "do"/"ek", which are common words).
+NUM_WORDS = {
+    "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8,
+    "नौ": 9, "दस": 10, "बारह": 12, "पंद्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30, "पचास": 50,
+    "teen": 3, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "saat": 7, "aath": 8,
+    "das": 10, "barah": 12, "pandrah": 15, "bees": 20, "pachees": 25, "tees": 30, "pachaas": 50,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "twenty": 20, "fifty": 50,
+}
+SYNONYMS = {
+    "razai": "blanket", "rajai": "blanket", "kambal": "blanket", "quilt": "blanket",
+    "कंबल": "blanket", "कम्बल": "blanket", "रजाई": "blanket",
+    "khana": "food", "khaana": "food", "roti": "food", "खाना": "food", "भोजन": "food",
+    "chai": "tea", "चाय": "tea",
+    "जैकेट": "jacket", "swetar": "sweater", "स्वेटर": "sweater",
+    "moze": "socks", "moje": "socks", "मोज़े": "socks", "मोजे": "socks",
+    "topi": "cap", "टोपी": "cap", "joote": "shoes", "joota": "shoes", "जूते": "shoes", "chappal": "shoes",
+    "dawai": "medicine", "dawa": "medicine", "दवाई": "medicine", "दवा": "medicine",
+    "gadda": "mattress", "गद्दा": "mattress", "गद्दे": "mattress",
+}
+OFFER_WORDS = ("i have", "we have", "can donate", "donate", "giving", "can give", "can drop", "available", "spare",
+               "mere paas", "hamare paas", "humare paas", "de sakte", "de sakta", "de sakti", "dena hai", "daan",
+               "मेरे पास", "हमारे पास", "दे सकते", "दे सकता", "दे सकती", "देना है", "दान")
+PEOPLE_WORDS = r"(people|persons|log|logon|logo|men|women|families|parivar|लोग|लोगों|व्यक्ति|परिवार)"
+CHILD_WORDS = ("kid", "child", "bachch", "baby", "bachha", "बच्च", "बच्चा", "शिशु")
+ELDER_WORDS = ("old", "elder", "budh", "buzurg", "buzurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ")
+NIGHT_WORDS = ("raat", "rat ", "tonight", "रात", "shaam", "शाम")
+
+
+def _normalise_numbers(t: str) -> str:
+    t = t.translate(DEVANAGARI_DIGITS)
+    for word, n in NUM_WORDS.items():
+        t = re.sub(rf"(?<![\w]){re.escape(word)}(?![\w])", str(n), t)
+    return t
+
+
 def parse_with_rules(text: str) -> dict:
-    t = text.lower()
-    offer_words = ("i have", "can donate", "donate", "giving", "can drop", "available", "mere paas")
-    kind = "offer" if any(w in t for w in offer_words) else "need"
-    synonyms = {"razai": "blanket", "kambal": "blanket", "khana": "food", "chai": "tea", "jacket": "jacket"}
+    t = _normalise_numbers(text.lower())
+    kind = "offer" if any(w in t for w in OFFER_WORDS) else "need"
     items = {}
-    for word in ITEMS + list(synonyms):
-        name = synonyms.get(word, word)
-        m = re.search(rf"(\d+)\s*{word}", t)
-        if m:
-            items[name] = items.get(name, 0) + int(m.group(1))
-        elif word in t and name not in items:
-            items[name] = 1
-    people_m = re.search(r"(\d+)\s*(people|log|persons|men|women|families)", t)
+    rest = t  # matched words are blanked out so "dawai" isn't also counted as "dawa"
+    for word in sorted(ITEMS + list(SYNONYMS), key=len, reverse=True):
+        name = SYNONYMS.get(word, word)
+        pat = rf"(\d+)\s*{re.escape(word)}"
+        counts = [int(n) for n in re.findall(pat, rest)]
+        if counts:
+            items[name] = items.get(name, 0) + sum(counts)
+            rest = re.sub(pat, " ", rest)
+        if word in rest:
+            items.setdefault(name, 1)
+            rest = rest.replace(word, " ")
+    people_m = re.search(rf"(\d+)\s*(?:[^\s\d,]+\s+){{0,2}}?{PEOPLE_WORDS}", t)
     people = int(people_m.group(1)) if people_m else (0 if kind == "offer" else 1)
     if kind == "need":
         for k in list(items):
             items[k] = max(items[k], people)
-    time_m = re.search(r"(\d{1,2})\s*(pm|am)", t)
     until = ""
+    time_m = re.search(r"(\d{1,2})\s*(pm|am|baje|बजे)", t)
     if time_m:
-        h = int(time_m.group(1)) % 12 + (12 if time_m.group(2) == "pm" else 0)
+        h = int(time_m.group(1)) % 24
+        suffix = time_m.group(2)
+        if suffix == "pm" or (suffix in ("baje", "बजे") and h < 12 and any(w in t for w in NIGHT_WORDS)):
+            h = h % 12 + 12
         until = f"{h:02d}:00"
     return _normalise({
         "kind": kind, "items": items or {"blanket": max(people, 1)}, "people": people,
-        "hasChildren": any(w in t for w in ("kid", "child", "bachch", "baby")),
-        "hasElderly": any(w in t for w in ("old", "elder", "budh", "senior")),
+        "hasChildren": any(w in t for w in CHILD_WORDS),
+        "hasElderly": any(w in t for w in ELDER_WORDS),
         "placeText": "", "availableUntil": until, "summary": text[:120],
     })
 

@@ -2,8 +2,30 @@
 // Same rules as src/report_parser.py (fallback) and src/matcher.py.
 
 const ITEMS = ["blanket", "jacket", "sweater", "food", "tea", "socks", "cap", "shoes", "medicine", "mattress"];
-const SYN = { razai: "blanket", kambal: "blanket", khana: "food", chai: "tea" };
 const MAX_KM = 8;
+// Mirrors parse_with_rules in src/report_parser.py: English, Hinglish and Devanagari.
+const NUM_WORDS = {
+  "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8,
+  "नौ": 9, "दस": 10, "बारह": 12, "पंद्रह": 15, "बीस": 20, "पच्चीस": 25, "तीस": 30, "पचास": 50,
+  teen: 3, chaar: 4, paanch: 5, panch: 5, chhe: 6, chhah: 6, saat: 7, aath: 8,
+  das: 10, barah: 12, pandrah: 15, bees: 20, pachees: 25, tees: 30, pachaas: 50,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20, fifty: 50,
+};
+const SYN = {
+  razai: "blanket", rajai: "blanket", kambal: "blanket", quilt: "blanket", "कंबल": "blanket", "कम्बल": "blanket", "रजाई": "blanket",
+  khana: "food", khaana: "food", roti: "food", "खाना": "food", "भोजन": "food", chai: "tea", "चाय": "tea",
+  "जैकेट": "jacket", swetar: "sweater", "स्वेटर": "sweater", moze: "socks", moje: "socks", "मोज़े": "socks", "मोजे": "socks",
+  topi: "cap", "टोपी": "cap", joote: "shoes", joota: "shoes", "जूते": "shoes", chappal: "shoes",
+  dawai: "medicine", dawa: "medicine", "दवाई": "medicine", "दवा": "medicine", gadda: "mattress", "गद्दा": "mattress", "गद्दे": "mattress",
+};
+const OFFER_WORDS = ["i have", "we have", "can donate", "donate", "giving", "can give", "can drop", "available", "spare",
+  "mere paas", "hamare paas", "humare paas", "de sakte", "de sakta", "de sakti", "dena hai", "daan",
+  "मेरे पास", "हमारे पास", "दे सकते", "दे सकता", "दे सकती", "देना है", "दान"];
+const PEOPLE = "(people|persons|log|logon|logo|men|women|families|parivar|लोग|लोगों|व्यक्ति|परिवार)";
+const CHILD = ["kid", "child", "bachch", "baby", "bachha", "बच्च", "शिशु"];
+const ELDER = ["old", "elder", "budh", "buzurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ"];
+const NIGHT = ["raat", "rat ", "tonight", "रात", "shaam", "शाम"];
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const UNIT = { food: "food packet", tea: "cup of tea", socks: "pair of socks" };
 export function fmtItems(items) {
@@ -21,27 +43,34 @@ const id = () => `${Date.now()}${(seq++).toString().padStart(4, "0")}`;
 const now = () => new Date().toISOString();
 
 export function parseRules(text) {
-  const t = text.toLowerCase();
-  const offerWords = ["i have", "can donate", "donate", "giving", "can drop", "available", "mere paas"];
-  const kind = offerWords.some((w) => t.includes(w)) ? "offer" : "need";
+  let t = text.toLowerCase().replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  for (const [w, n] of Object.entries(NUM_WORDS)) t = t.replace(new RegExp(`(?<![\\p{L}\\p{M}\\d])${esc(w)}(?![\\p{L}\\p{M}\\d])`, "gu"), String(n));
+  const kind = OFFER_WORDS.some((w) => t.includes(w)) ? "offer" : "need";
   const items = {};
-  for (const word of [...ITEMS, ...Object.keys(SYN)]) {
+  let rest = t;
+  for (const word of [...ITEMS, ...Object.keys(SYN)].sort((a, b) => b.length - a.length)) {
     const name = SYN[word] || word;
-    const m = t.match(new RegExp(`(\\d+)\\s*${word}`));
-    if (m) items[name] = (items[name] || 0) + Number(m[1]);
-    else if (t.includes(word) && !(name in items)) items[name] = 1;
+    const re = new RegExp(`(\\d+)\\s*${esc(word)}`, "gu");
+    const counts = [...rest.matchAll(re)].map((m) => Number(m[1]));
+    if (counts.length) { items[name] = (items[name] || 0) + counts.reduce((a, b) => a + b, 0); rest = rest.replace(re, " "); }
+    if (rest.includes(word)) { if (!(name in items)) items[name] = 1; rest = rest.split(word).join(" "); }
   }
-  const pm = t.match(/(\d+)\s*(people|log|persons|men|women|families)/);
+  const pm = t.match(new RegExp(`(\\d+)\\s*(?:[^\\s\\d,]+\\s+){0,2}?${PEOPLE}`, "u"));
   const people = pm ? Number(pm[1]) : kind === "offer" ? 0 : 1;
   if (kind === "need") for (const k of Object.keys(items)) items[k] = Math.max(items[k], people);
-  const tm = t.match(/(\d{1,2})\s*(pm|am)/);
-  const availableUntil = tm ? `${String((Number(tm[1]) % 12) + (tm[2] === "pm" ? 12 : 0)).padStart(2, "0")}:00` : "";
+  let availableUntil = "";
+  const tm = t.match(/(\d{1,2})\s*(pm|am|baje|बजे)/u);
+  if (tm) {
+    let h = Number(tm[1]) % 24;
+    if (tm[2] === "pm" || ((tm[2] === "baje" || tm[2] === "बजे") && h < 12 && NIGHT.some((w) => t.includes(w)))) h = (h % 12) + 12;
+    availableUntil = `${String(h).padStart(2, "0")}:00`;
+  }
   return {
     kind,
     items: Object.keys(items).length ? items : { blanket: Math.max(people, 1) },
     people,
-    hasChildren: ["kid", "child", "bachch", "baby"].some((w) => t.includes(w)),
-    hasElderly: ["old", "elder", "budh", "senior"].some((w) => t.includes(w)),
+    hasChildren: CHILD.some((w) => t.includes(w)),
+    hasElderly: ELDER.some((w) => t.includes(w)),
     placeText: "",
     availableUntil,
     summary: text.slice(0, 120),

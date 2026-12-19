@@ -1,14 +1,39 @@
+import { useEffect, useRef } from "react";
+import L from "leaflet";
+import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { fmtItems } from "./demo.js";
-import { useEffect } from "react";
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { t } from "./i18n.js";
 
 const DELHI = [28.6, 77.225];
-const fmt = (items) => fmtItems(items) || "nothing left";
+const fmt = (items) => fmtItems(items) || "-";
 
 function urgencyColor(u) {
-  if (u >= 40) return "#c62828";
-  if (u >= 25) return "#ef6c00";
-  return "#f9a825";
+  if (u >= 40) return "#d32f2f";
+  if (u >= 25) return "#f57c00";
+  return "#fbc02d";
+}
+
+// Round badge with an emoji; size and colour carry meaning.
+function badge(emoji, bg, size, extra = "", label = "") {
+  return L.divIcon({
+    className: "wr-icon",
+    html: `<div class="wr-badge ${extra}" style="--bg:${bg};--sz:${size}px"><span>${emoji}</span>${label ? `<em>${label}</em>` : ""}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+
+const shelterIcon = badge("🏠", "#1976d2", 30);
+const offerIcon = badge("🎁", "#2e7d32", 32);
+const helpIcon = badge("✓", "#66bb6a", 24, "muted");
+const doneIcon = badge("✓", "#2e7d32", 24, "muted");
+const pinIcon = L.divIcon({ className: "wr-icon", html: '<div class="wr-pin">📍</div>', iconSize: [36, 36], iconAnchor: [18, 34] });
+
+function needIcon(n) {
+  const u = n.urgency || 0;
+  const size = 30 + Math.round(Math.min(u, 100) / 6);
+  return badge("🆘", urgencyColor(u), size, u >= 40 ? "pulse" : "", n.people > 1 ? String(n.people) : "");
 }
 
 function Picker({ onPick }) {
@@ -19,77 +44,87 @@ function Picker({ onPick }) {
 function FlyTo({ focus }) {
   const map = useMap();
   useEffect(() => {
-    if (focus) map.flyTo([focus.lat, focus.lng], 14, { duration: 0.8 });
+    if (focus) map.flyTo([focus.lat, focus.lng], 15, { duration: 0.8 });
   }, [focus, map]);
   return null;
 }
 
-export default function MapView({ data, pin, onPick, focus }) {
+// Fit the map to the data once, the first time it arrives.
+function FitOnce({ data }) {
+  const map = useMap();
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    const pts = [...data.needs, ...data.offers, ...data.shelters, ...data.matchedNeeds].map((p) => [p.lat, p.lng]);
+    if (pts.length < 2) return;
+    map.fitBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: 14 });
+    done.current = true;
+  }, [data, map]);
+  return null;
+}
+
+export default function MapView({ data, pin, onPick, focus, lang }) {
+  const tr = (k) => t(lang, k);
   return (
     <MapContainer center={DELHI} zoom={12} className="map">
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+        subdomains="abcd"
+        maxZoom={19}
       />
       <Picker onPick={onPick} />
       <FlyTo focus={focus} />
-
-      {data.shelters.map((s) => (
-        <CircleMarker key={s.id} center={[s.lat, s.lng]} radius={9} pathOptions={{ color: "#1565c0", fillColor: "#42a5f5", fillOpacity: 0.85 }}>
-          <Popup>
-            <b>{s.name}</b><br />
-            Beds free: {s.bedsFree} of {s.bedsTotal}<br />
-            Stock: {fmt(s.stock)}
-          </Popup>
-        </CircleMarker>
-      ))}
+      <FitOnce data={data} />
 
       {data.matches.map((m) => (
         <Polyline
           key={m.id}
           positions={[[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]]}
-          pathOptions={{ color: m.status === "delivered" ? "#2e7d32" : "#6a1b9a", weight: 3, dashArray: m.status === "delivered" ? null : "6 6" }}
+          pathOptions={{ color: m.status === "delivered" ? "#2e7d32" : "#7b1fa2", weight: 4, opacity: 0.85, dashArray: m.status === "delivered" ? null : "8 8" }}
         >
           <Tooltip sticky>{m.reason}</Tooltip>
         </Polyline>
       ))}
 
-      {data.offers.map((o) => (
-        <CircleMarker key={o.id} center={[o.lat, o.lng]} radius={10} pathOptions={{ color: "#1b5e20", fillColor: "#43a047", fillOpacity: 0.9 }}>
+      {data.shelters.map((s) => (
+        <Marker key={s.id} position={[s.lat, s.lng]} icon={shelterIcon}>
           <Popup>
-            <b>Offer: {o.donorName || "Donor"}</b><br />
-            Still available: {fmt(o.items)}<br />
-            {o.availableUntil && <>Until {o.availableUntil}<br /></>}
+            <b>{s.name}</b><br />
+            {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
+            {tr("stock")}: {fmt(s.stock)}
           </Popup>
-        </CircleMarker>
+        </Marker>
       ))}
 
       {data.matchedNeeds.map((n) => (
-        <CircleMarker key={n.id} center={[n.lat, n.lng]} radius={8} pathOptions={{ color: "#2e7d32", fillColor: "#a5d6a7", fillOpacity: 0.9 }}>
-          <Popup><b>{n.status === "delivered" ? "Delivered" : "Help on the way"}</b><br />{n.note}</Popup>
-        </CircleMarker>
+        <Marker key={n.id} position={[n.lat, n.lng]} icon={n.status === "delivered" ? doneIcon : helpIcon}>
+          <Popup><b>{n.status === "delivered" ? tr("deliveredPop") : tr("helpOnWay")}</b><br />{n.note}</Popup>
+        </Marker>
+      ))}
+
+      {data.offers.map((o) => (
+        <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon}>
+          <Popup>
+            <b>{tr("offerPop")} {o.donorName || tr("donor")}</b><br />
+            {tr("stillAvail")}: {fmt(o.items)}<br />
+            {o.availableUntil && <>{tr("until")} {o.availableUntil}</>}
+          </Popup>
+        </Marker>
       ))}
 
       {data.needs.map((n) => (
-        <CircleMarker
-          key={n.id}
-          center={[n.lat, n.lng]}
-          radius={7 + Math.round(n.urgency / 12)}
-          pathOptions={{ color: "#7f0000", fillColor: urgencyColor(n.urgency), fillOpacity: 0.9 }}
-        >
+        <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
           <Popup>
-            <b>Need: {n.people} people</b> (urgency {n.urgency}/100)<br />
-            {n.hasChildren && "Children · "}{n.hasElderly && "Elderly · "}Needs {fmt(n.items)}<br />
+            <b>{n.people} {tr("needPop")}</b><br />
+            {tr("urgency")} {n.urgency}/100{n.hasChildren ? ` · ${tr("children")}` : ""}{n.hasElderly ? ` · ${tr("elderly")}` : ""}<br />
+            {fmt(n.items)}<br />
             <i>{n.rawText || n.note}</i>
           </Popup>
-        </CircleMarker>
+        </Marker>
       ))}
 
-      {pin && (
-        <CircleMarker center={[pin.lat, pin.lng]} radius={12} pathOptions={{ color: "#000", dashArray: "3 3", fillOpacity: 0 }}>
-          <Tooltip permanent direction="top">New pin</Tooltip>
-        </CircleMarker>
-      )}
+      {pin && <Marker position={[pin.lat, pin.lng]} icon={pinIcon} zIndexOffset={2000} />}
     </MapContainer>
   );
 }
