@@ -205,7 +205,7 @@ def parse_with_rules(text: str) -> dict:
         "hasChildren": any(w in t for w in CHILD_WORDS),
         "hasElderly": any(w in t for w in ELDER_WORDS),
         "placeText": "", "availableUntil": until, "summary": text[:120],
-    }) | {"understood": understood}
+    }) | {"understood": understood, "tooMany": too_many, "guessedItems": not items}
 
 
 def parse(text: str) -> dict:
@@ -222,6 +222,10 @@ def parse(text: str) -> dict:
     result["emergency"] = is_emergency(text)
     if result["emergency"]:
         result["understood"] = True
+    # Never invent a blanket: with nothing named, or an emergency, the default item is dropped.
+    if result.get("guessedItems") and (result["emergency"] or not result["understood"]):
+        result["items"] = {}
+    result.pop("guessedItems", None)
     return result
 
 

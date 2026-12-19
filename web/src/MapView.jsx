@@ -65,7 +65,7 @@ const CLUSTER_BELOW = 14; // zoom level at which every marker is shown on its ow
 const CELL_PX = 56;
 
 // Simple screen-grid clustering: points that would overlap on screen become one bubble with a count.
-function Clustered({ items, render, color, icon, weight = () => 1, faded = false }) {
+function Clustered({ items, render, color, icon, weight = () => 1, faded = false, tip = null }) {
   const [zoom, map] = useZoom();
   const groups = useMemo(() => {
     if (zoom >= CLUSTER_BELOW) return items.map((i) => [i]);
@@ -86,7 +86,7 @@ function Clustered({ items, render, color, icon, weight = () => 1, faded = false
     const size = 34 + Math.min(16, g.length * 2);
     return (
       <Marker key={`c-${g[0].id}`} position={[lat, lng]} icon={badge(icon, color(g), size, "cluster", String(total))}
-              opacity={faded ? 0.35 : 1}
+              opacity={faded ? 0.35 : 1} title={tip ? tip(g.length, total) : undefined} alt={tip ? tip(g.length, total) : ""}
               eventHandlers={{ click: () => map.flyToBounds(L.latLngBounds(g.map((x) => [x.lat, x.lng])).pad(0.4), { maxZoom: 15 }) }} />
     );
   });
@@ -300,10 +300,10 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
       )}
 
       {!isRuns && (
-        <Clustered items={data.shelters} render={shelterMarker} icon="home" color={() => "#1565c0"}
+        <Clustered tip={(n) => tr("clusterShelters")(n)} items={data.shelters} render={shelterMarker} icon="home" color={() => "#1565c0"}
                    faded={isOffer} />
       )}
-      {!isRuns && isOffer && <Clustered items={data.offers} render={offerMarker} icon="package" color={() => "#2e7d32"} />}
+      {!isRuns && isOffer && <Clustered tip={(n) => tr("clusterOffers")(n)} items={data.offers} render={offerMarker} icon="package" color={() => "#2e7d32"} />}
       {isNeed && data.offers.map(offerMarker)}
       {isNeed && data.matchedNeeds.map((n) => (
         <Marker key={n.id} position={[n.lat, n.lng]} icon={n.status === "delivered" ? doneIcon : helpIcon} opacity={0.6}>
@@ -311,7 +311,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         </Marker>
       ))}
       {!isRuns && (
-        <Clustered items={data.needs} render={needMarker} icon="users" color={maxUrg} weight={(n) => n.people || 1} />
+        <Clustered tip={(n, total) => tr("clusterNeeds")(n, total)} items={data.needs} render={needMarker} icon="users" color={maxUrg} weight={(n) => n.people || 1} />
       )}
 
       {pin && (

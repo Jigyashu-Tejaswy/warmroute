@@ -91,14 +91,16 @@ def main():
         matches = json.loads(r.read())
     for m in matches:
         print("match  ", m["items"], f"{m['distanceKm']} km:", m["reason"])
-    # A believable evening: two runs already delivered, one claimed by a volunteer, the rest still open.
-    for m in matches[:2]:
-        post(base, f"/matches/{m['id']}/deliver", {"volunteer": "Sample volunteer"})
+    # A believable evening: up to two runs already delivered (earlier tonight, by named sample volunteers),
+    # one claimed by a volunteer, and always at least two still open so the routing can be shown.
+    n_done = max(0, min(2, len(matches) - 3))
+    for m, who, ago in list(zip(matches[:n_done], ["Sample: Ravi, Lajpat Nagar RWA", "Sample: Asha, Hauz Khas group"], [95, 40])):
+        post(base, f"/matches/{m['id']}/deliver", {"volunteer": who, "agoMinutes": ago})
         print("delivered (sample)", m["items"])
-    if len(matches) > 2:
-        post(base, f"/matches/{matches[2]['id']}/start", {"volunteer": "Sample volunteer"})
-        print("claimed (sample)  ", matches[2]["items"])
-
+    if len(matches) > n_done:
+        post(base, f"/matches/{matches[n_done]['id']}/start", {"volunteer": "Sample: Meera, DUSIB night run"})
+        print("claimed (sample)  ", matches[n_done]["items"])
+    print("open runs left:", max(0, len(matches) - n_done - 1))
 
 if __name__ == "__main__":
     main()

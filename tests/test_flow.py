@@ -338,3 +338,17 @@ def test_off_topic_requests_are_not_understood():
     for text in ("I need a liquor bottle here", "need whisky", "iphone chahiye", "hello"):
         assert not report_parser.parse_with_rules(text)["understood"], text
     assert report_parser.parse_with_rules("6 people need blankets, send me daaru")["understood"]
+
+
+def test_emergency_and_unclear_reports_get_no_invented_blanket():
+    import report_parser
+    em = report_parser.parse("ek aadmi behosh pada hai, saans nahi le raha")
+    assert em["emergency"] and em["items"] == {}
+    assert report_parser.parse("hello")["items"] == {}
+    assert report_parser.parse("2 bachche thand mein")["items"].get("blanket")
+
+
+def test_too_many_people_has_its_own_message(app):
+    api, db, matcher = app
+    code, body = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.58, "lng": 77.25, "text": "1000000 log kambal chahiye"})
+    assert code == 422 and "200" in body["error"]

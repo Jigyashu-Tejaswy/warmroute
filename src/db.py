@@ -305,7 +305,7 @@ def update_status(item: dict, status: str, items_left: dict | None = None):
     )
 
 
-def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str = "") -> dict | None:
+def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str = "", ago_minutes: int = 0) -> dict | None:
     """Record a drop: what was actually handed over, by whom, and when. Can only happen once.
 
     No photos on purpose: the people receiving help are vulnerable and should not be photographed.
@@ -319,7 +319,8 @@ def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str =
         return match
     promised = match.get("items", {})
     given = {k: max(0, min(int(v), promised[k])) for k, v in (delivered or {}).items() if k in promised} or promised
-    when = now_iso()
+    # Seeded demo deliveries can be back-dated so the evening looks believable; real ones never are.
+    when = ago_iso(ago_minutes) if match.get("sample") and ago_minutes else now_iso()
     try:
         table().update_item(
             Key={"PK": match["PK"], "SK": "META"},

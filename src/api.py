@@ -73,6 +73,8 @@ def _merge_parsed(body: dict) -> dict:
     data = dict(body)
     if body.get("text"):
         parsed = parser.parse(body["text"])
+        if parsed.get("tooMany"):
+            raise NotUnderstood("That's more than 200 people. Please check the number.")
         if not parsed.get("understood") and not body.get("items"):
             raise NotUnderstood("I couldn't tell what is needed. Please add what and how many, for example "
                                 "'6 people, 2 children, blankets'.")
@@ -144,7 +146,7 @@ def handler(event, context):
                 body = _body(event)
                 if action == "deliver":
                     items = body.get("items") if isinstance(body.get("items"), dict) else None
-                    match = db.deliver_match(parts[2], items, str(body.get("volunteer", "")))
+                    match = db.deliver_match(parts[2], items, str(body.get("volunteer", "")), int(body.get("agoMinutes") or 0))
                 elif action == "start":
                     match = db.start_match(parts[2], str(body.get("volunteer", "")))
                 else:

@@ -233,7 +233,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
     setDone((x) => (x ? { ...x, payoff: tr("payoffWait") } : x));
   }
 
-  const summary = parsed && parsed.understood && Object.keys(parsed.items).length
+  const summary = !emergency && parsed && parsed.understood && Object.keys(parsed.items).length
     ? tr("summary")(isNeed, parsed, pin?.label) : "";
 
   return (
@@ -314,7 +314,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
 
       {parsed && !parsed.understood && !emergency && <div className="msg bad inline" role="status">{tr("notUnderstood")}</div>}
 
-      {parsed && parsed.understood && (
+      {parsed && parsed.understood && !emergency && (
         <div className="preview" role="status">
           <div className="small">{tr("understood")} <span className="partag">{tr("parsedBy")(parsed.parsedBy)}</span></div>
           <div className="chips">
@@ -354,8 +354,8 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
         </div>
       )}
 
-      <button type="submit" className={`primary submit ${isNeed ? "need" : "offer"}`} disabled={busy}>
-        {isNeed ? <><Icon name="report" size={18} /> {tr("reportBtn")}</> : <><Icon name="package" size={18} /> {tr("offerBtn")}</>}
+      <button type="submit" className={`primary submit ${isNeed ? "need" : "offer"}`} disabled={busy || (!!parsed && !parsed.understood && !emergency)}>
+        {emergency ? <><Icon name="report" size={18} /> {tr("reportAfterCall")}</> : isNeed ? <><Icon name="report" size={18} /> {tr("reportBtn")}</> : <><Icon name="package" size={18} /> {tr("offerBtn")}</>}
       </button>
 
       {done && (
