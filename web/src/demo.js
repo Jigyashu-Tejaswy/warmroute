@@ -22,8 +22,8 @@ const OFFER_WORDS = ["i have", "we have", "can donate", "donate", "giving", "can
   "mere paas", "hamare paas", "humare paas", "de sakte", "de sakta", "de sakti", "dena hai", "daan",
   "मेरे पास", "हमारे पास", "दे सकते", "दे सकता", "दे सकती", "देना है", "दान"];
 const PEOPLE = "(people|persons|log|logon|logo|men|women|families|parivar|लोग|लोगों|व्यक्ति|परिवार)";
-const CHILD = ["kid", "child", "bachch", "baby", "bachha", "बच्च", "शिशु"];
-const ELDER = ["old", "elder", "budh", "buzurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ"];
+const CHILD = ["kid", "child", "bachch", "bachh", "bacche", "bache", "baby", "bachha", "बच्च", "शिशु"];
+const ELDER = ["old", "elder", "budh", "buddh", "buzurg", "bujurg", "bujhurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ"];
 const NIGHT = ["raat", "rat ", "tonight", "रात", "shaam", "शाम"];
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

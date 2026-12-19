@@ -90,6 +90,9 @@ EMERGENCY_PATTERNS = [
 NEED_CUES = ("need", "chahiye", "chahie", "चाहिए", "thand", "thanda", "ठंड", "cold", "freezing", "sleeping", "so rahe",
              "so raha", "so rahi", "सो रहे", "सो रहा", "bhookh", "hungry", "भूख", "bina", "without", "no blanket", "nahi hai", "नहीं है",
              "help", "madad", "मदद", "stuck", "outside", "footpath", "flyover", "bus stop", "station")
+OFF_TOPIC = ("liquor", "alcohol", "whisky", "whiskey", "vodka", "rum ", "beer", "daaru", "daru", "sharab", "शराब", "दारू",
+             "cigarette", "bidi", "gutka", "tobacco", "ganja", "weed", "drugs", "charas", "smack", "cash", "paisa", "paise", "money", "phone", "iphone", "laptop")
+STRONG_CUES = tuple(c for c in NEED_CUES if c not in ("need", "help", "madad", "मदद", "chahiye", "chahie", "चाहिए", "outside", "station"))
 COLD_WORDS = ("thand", "thanda", "ठंड", "cold", "freezing", "kaanp", "shiver")
 ROLE_RE = re.compile(
     r"(?:(\d+|ek|one|a|an)\s+)?(?:(?:budhi|budha|bujurg|buzurg|old|elderly|bimar|sick|chhota|chhoti|small|young)\s+)?"
@@ -136,8 +139,8 @@ OFFER_WORDS = ("i have", "we have", "can donate", "donate", "giving", "can give"
                "mere paas", "hamare paas", "humare paas", "de sakte", "de sakta", "de sakti", "dena hai", "daan",
                "मेरे पास", "हमारे पास", "दे सकते", "दे सकता", "दे सकती", "देना है", "दान")
 PEOPLE_WORDS = r"(people|persons|log|logon|logo|men|women|families|parivar|लोग|लोगों|व्यक्ति|परिवार)"
-CHILD_WORDS = ("kid", "child", "bachch", "baby", "bachha", "बच्च", "बच्चा", "शिशु")
-ELDER_WORDS = ("old", "elder", "budh", "buzurg", "buzurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ")
+CHILD_WORDS = ("kid", "child", "bachch", "bachh", "bacche", "bache", "baby", "bachha", "बच्च", "बच्चा", "शिशु")
+ELDER_WORDS = ("old", "elder", "budh", "buddh", "buzurg", "bujurg", "bujhurg", "senior", "बुज़ुर्ग", "बुजुर्ग", "बूढ़", "बुड्ढ")
 NIGHT_WORDS = ("raat", "rat ", "tonight", "रात", "shaam", "शाम")
 
 
@@ -178,7 +181,8 @@ def parse_with_rules(text: str) -> dict:
         people = _count_roles(t) or 1
     too_many = people > MAX_PEOPLE
     people = min(people, MAX_PEOPLE)
-    understood = (not too_many) and (bool(items) or bool(people_m) or any(w in t for w in NEED_CUES) or (kind == "need" and _count_roles(t) > 0))
+    off_topic = any(w in (t + " ") for w in OFF_TOPIC) and not items
+    understood = (not too_many) and (not off_topic) and (bool(items) or bool(people_m) or any(w in t for w in STRONG_CUES) or (kind == "need" and _count_roles(t) > 0))
     if kind == "need":
         if "blanket" not in items and any(w in t for w in COLD_WORDS):
             items["blanket"] = max(people, 1)  # "bahut thand" with no item named means blankets
@@ -213,6 +217,8 @@ def parse(text: str) -> dict:
         result = parse_with_rules(text)
         result["parsedBy"] = "rules"
     result.setdefault("understood", bool(result["items"]) or result["people"] > 0)
+    if any(w in (text.lower() + " ") for w in OFF_TOPIC) and not any(k in result["items"] for k in ("blanket", "food", "tea", "jacket", "sweater", "shoes", "socks")):
+        result["understood"] = False
     result["emergency"] = is_emergency(text)
     if result["emergency"]:
         result["understood"] = True

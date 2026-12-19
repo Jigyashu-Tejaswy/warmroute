@@ -197,7 +197,7 @@ def test_emergency_is_flagged_and_critical(app):
     api, db, _ = app
     import report_parser
     for text in ("ek aadmi behosh pada hai, saans nahi le raha", "एक आदमी बेहोश है", "man unconscious not breathing"):
-        assert report_parser.parse(text)["emergency"] is True
+        assert report_parser.parse_rules(text) if hasattr(report_parser,"parse_rules") else report_parser.parse(text)["emergency"] is True
     s, need = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.56, "lng": 77.23,
                                             "text": "ek aadmi behosh pada hai, saans nahi le raha"})
     assert s == 201 and need["emergency"] is True and need["urgency"] >= 45
@@ -324,3 +324,17 @@ def test_shelters_load_through_a_direct_lambda_event(app):
     assert resp["statusCode"] == 201
     s, m = call(api, "GET", "/map", qs={"city": "delhi"})
     assert [x["name"] for x in m["shelters"]] == ["Test shelter"]
+
+
+def test_hinglish_children_and_elderly_spellings():
+    import report_parser
+    for text in ("bachhe aur budhe sadak pe, bahut thand", "bacche aur bujurg sadak pe", "bachche aur buddhe log thand mein"):
+        p = report_parser.parse_rules(text) if hasattr(report_parser,"parse_rules") else report_parser.parse(text)
+        assert p["hasChildren"] and p["hasElderly"], text
+
+
+def test_off_topic_requests_are_not_understood():
+    import report_parser
+    for text in ("I need a liquor bottle here", "need whisky", "iphone chahiye", "hello"):
+        assert not report_parser.parse_with_rules(text)["understood"], text
+    assert report_parser.parse_with_rules("6 people need blankets, send me daaru")["understood"]
