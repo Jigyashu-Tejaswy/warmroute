@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { fmtItems, km } from "./demo.js";
-import { t } from "./i18n.js";
+import { level, t } from "./i18n.js";
 import { CITIES, inCity } from "./cities.js";
 
 const fmt = (items) => fmtItems(items) || "-";
@@ -10,7 +10,7 @@ const fmt = (items) => fmtItems(items) || "-";
 const hoursAgo = (iso) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5) : 999);
 
 function urgencyColor(u) {
-  if (u >= 40) return "#d32f2f";
+  if (u >= 45) return "#d32f2f";
   if (u >= 25) return "#f57c00";
   return "#fbc02d";
 }
@@ -35,7 +35,7 @@ const pinIcon = L.divIcon({ className: "wr-icon", html: '<div class="wr-pin">�
 function needIcon(n) {
   const u = n.urgency || 0;
   const size = 30 + Math.round(Math.min(u, 100) / 6);
-  return badge("🆘", urgencyColor(u), size, u >= 40 ? "pulse" : "", n.people > 1 ? String(n.people) : "");
+  return badge("🆘", urgencyColor(u), size, u >= 45 ? "pulse" : "", n.people > 1 ? String(n.people) : "");
 }
 
 function Picker({ onPick }) {
@@ -177,10 +177,11 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
     <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
       <Popup>
         <b>{n.people} {tr("needPop")}</b><br />
-        {tr("urgency")} <b>{n.urgency}/100</b>
+        <span className={`lvl lvl-${level(n.urgency || 0)}`} title={`score ${n.urgency}/100`}>{tr("levelName")(n.urgency || 0)}</span>
         {n.urgencyWhy && n.urgencyWhy.length > 0 && (
           <div className="why">
-            {n.urgencyWhy.map((w) => <span key={w.k}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k} +{w.pts}</span>)}
+            <i>{tr("because")}</i>
+            {n.urgencyWhy.map((w) => <span key={w.k} title={`+${w.pts}`}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k}</span>)}
           </div>
         )}
         {n.reports > 1 && <div className="fresh">👥 {tr("reports")(n.reports)}</div>}

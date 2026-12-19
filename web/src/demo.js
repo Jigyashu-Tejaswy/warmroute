@@ -111,7 +111,7 @@ function pair(need, offer) {
   const d = km(need, offer);
   const what = fmtItems(give);
   const who = [need.hasChildren && "children", need.hasElderly && "elderly people"].filter(Boolean).join(" and ");
-  const reason = `${what} from ${offer.donorName || "a donor"} ${d.toFixed(1)} km away to ${need.people} people${who ? ` including ${who}` : ""} (priority ${need.urgency}/100).`;
+  const reason = `${what} from ${offer.donorName || "a donor"} ${d.toFixed(1)} km away to ${need.people} people${who ? ` including ${who}` : ""} (priority: ${need.urgency >= 45 ? "critical" : need.urgency >= 25 ? "high" : "moderate"}).`;
   const match = {
     id: id(), offerId: offer.id, needId: need.id, items: give, distanceKm: Math.round(d * 100) / 100,
     pickup: { lat: offer.lat, lng: offer.lng, donorName: offer.donorName || "" },

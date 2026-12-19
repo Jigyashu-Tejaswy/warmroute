@@ -159,6 +159,11 @@ def parse(text: str) -> dict:
     return result
 
 
+def priority_word(u: int) -> str:
+    """Plain-language level shown to people; the 0-100 score stays internal for sorting."""
+    return "critical" if u >= 45 else "high" if u >= 25 else "moderate"
+
+
 def explain_match(need: dict, offer: dict, give: dict, km: float) -> str:
     """One-line human reason for a match. Uses Bedrock, falls back to a template."""
     fallback = (
@@ -166,7 +171,7 @@ def explain_match(need: dict, offer: dict, give: dict, km: float) -> str:
         f"{km:.1f} km away to {need.get('people', 1)} people"
         + (" including children" if need.get("hasChildren") else "")
         + (" and elderly" if need.get("hasElderly") else "")
-        + f" (priority {need.get('urgency', 0)}/100)."
+        + f" (priority: {priority_word(need.get('urgency', 0))})."
     )
     try:
         prompt = (
