@@ -30,7 +30,7 @@ _client = None
 def _bedrock():
     global _client
     if _client is None:
-        _client = boto3.client("bedrock-runtime")
+        _client = boto3.client("bedrock-runtime", region_name=os.environ.get("BEDROCK_REGION", "us-east-1"))
     return _client
 
 
