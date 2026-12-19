@@ -110,23 +110,40 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
     );
   }
 
-  async function search(e) {
-    e.preventDefault();
-    if (!q.trim()) return;
+  const pickedQ = useRef("");
+  const seq = useRef(0);
+  async function lookup(query, auto) {
+    const my = ++seq.current;
     setLocMsg("");
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${viewbox(city)}&bounded=1&q=${encodeURIComponent(q)}`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${viewbox(city)}&bounded=1&q=${encodeURIComponent(query)}`;
       const r = await (await fetch(url, { headers: { "Accept-Language": lang === "hi" ? "hi,en" : "en" } })).json();
-      if (r.length === 1) return pick(r[0]); // one result: no need to ask
+      if (my !== seq.current) return; // a newer search replaced this one
+      if (auto && r.length === 1) return pick(r[0]); // pressed Enter and only one match: no need to ask
       setResults(r);
       if (!r.length) setLocMsg(tr("noResults"));
     } catch {
-      setLocMsg(tr("noResults"));
+      if (my === seq.current) setLocMsg(tr("noResults"));
     }
   }
+  function search(e) {
+    e.preventDefault();
+    if (!q.trim()) return;
+    lookup(q, true);
+  }
+  // Suggestions while typing: wait for a pause (the free geocoder allows about one request a second).
+  useEffect(() => {
+    const v = q.trim();
+    if (v.length < 4 || v === pickedQ.current) { if (v.length < 4) setResults([]); return undefined; }
+    const t = setTimeout(() => lookup(v, false), 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   function pick(r) {
     onPin({ lat: +(+r.lat).toFixed(5), lng: +(+r.lon).toFixed(5), label: r.display_name.split(",").slice(0, 2).join(",") }, true);
+    seq.current++;
+    pickedQ.current = r.display_name.split(",")[0].trim();
     setResults([]);
     setQ(r.display_name.split(",")[0]);
   }
