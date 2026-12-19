@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { t } from "./i18n.js";
 import { isEmergency } from "./emergency.js";
-import { CITIES, cityAt, cityName } from "./cities.js";
+import { CITIES, cityAt, cityName, inCity } from "./cities.js";
 import { km as kmBetween } from "./demo.js";
 import { fmtL } from "./runs.js";
 import { Icon } from "./icons.jsx";
@@ -166,6 +166,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
   async function submit(e) {
     e.preventDefault();
     if (!pin) { setLocErr(tr("needPin")); return; }
+    if (!inCity(city, pin)) { setLocErr(tr("farPin")(cityName(city, lang))); return; }
     if (!text.trim()) return setMsg({ ok: false, text: tr("needText") });
     setBusy(true);
     setMsg(null);
@@ -256,6 +257,11 @@ export default function ReportForm({ kind, pin, onPin, onSaved, onSwitchCity, sh
           <div className="small hintline">{tr("usingLoc")} · <button type="button" className="link" onClick={() => { carried.current = false; onPin(null); }}>{tr("change")}</button></div>
         )}
         {guess && <div className="msg inline" role="status">{tr("cityGuess")(cityName(guess, lang))} <button type="button" className="link" onClick={() => { onSwitchCity(guess); setGuess(null); }}>{tr("switchCity")}</button></div>}
+        {pin && !inCity(city, pin) && (
+          <div className="msg bad inline" role="alert">{tr("farPin")(cityName(city, lang))}
+            {cityAt(pin.lat, pin.lng) && cityAt(pin.lat, pin.lng) !== city && <> <button type="button" className="link" onClick={() => onSwitchCity(cityAt(pin.lat, pin.lng))}>{tr("switchCity")}</button></>}
+          </div>
+        )}
         {locErr && <div className="msg bad inline" role="alert" ref={locRef}>{locErr}</div>}
       </div>
 

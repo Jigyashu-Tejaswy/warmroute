@@ -120,7 +120,7 @@ function nearestShelter(pin, shelters) {
     const d = km(pin, s);
     if (!best || d < best.d) best = { s, d };
   }
-  return best;
+  return best && best.d <= 15 ? best : null;
 }
 
 // Pill marker for numbered run stops, e.g. [box] 1,2 when one donor serves two runs.
