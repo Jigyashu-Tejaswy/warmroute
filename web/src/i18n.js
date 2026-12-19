@@ -36,6 +36,11 @@ const EN = {
   updated: (h) => (h < 1 ? "Updated just now" : h < 48 ? `Updated ${Math.round(h)} h ago` : `Updated ${Math.round(h / 24)} days ago`),
   bedsConfirmed: "Beds confirmed by shelter", bedsUnconfirmed: "Bed count not confirmed. Call before sending someone.",
   bedsEst: "shelter beds (est.)",
+  reach: (n) => `Your 8 km reach: ${n} people waiting`,
+  nearest: (name, d, beds) => `Nearest shelter: ${name}, ${d} km, ${beds} beds (call first)`,
+  lNearest: "Nearest shelter", lGlow: "People waiting", lReach: "Your 8 km reach",
+  lensHint: "Map shows what this tab needs",
+  tonightIn: (c) => `Tonight in ${c}`, emptyCity: (c) => `No reports in ${c} yet. Be the first: report a need or offer help.`,
 };
 
 const HI = {
@@ -75,6 +80,11 @@ const HI = {
   updated: (h) => (h < 1 ? "अभी अपडेट हुआ" : h < 48 ? `${Math.round(h)} घंटे पहले अपडेट` : `${Math.round(h / 24)} दिन पहले अपडेट`),
   bedsConfirmed: "शेल्टर ने बेड पक्के किए", bedsUnconfirmed: "बेड पक्के नहीं। किसी को भेजने से पहले फ़ोन करें।",
   bedsEst: "शेल्टर बेड (अनुमान)",
+  reach: (n) => `आपकी 8 किमी पहुँच: ${n} लोग इंतज़ार में`,
+  nearest: (name, d, beds) => `सबसे पास शेल्टर: ${name}, ${d} किमी, ${beds} बेड (पहले फ़ोन करें)`,
+  lNearest: "सबसे पास शेल्टर", lGlow: "इंतज़ार में लोग", lReach: "आपकी 8 किमी पहुँच",
+  lensHint: "नक्शा इस टैब के हिसाब से",
+  tonightIn: (c) => `आज रात ${c}`, emptyCity: (c) => `${c} में अभी कोई रिपोर्ट नहीं। पहली रिपोर्ट आप करें।`,
 };
 
 export function t(lang, key) {

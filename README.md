@@ -55,6 +55,8 @@ flowchart LR
 - **Stock is never promised twice.** Needs and offers carry a version number. A match is one DynamoDB transaction: write the match and decrement both sides, only if neither changed since it was read. If two matchers race for the same 10 blankets, one wins and the other re-reads and moves on (tested in `test_stock_never_double_allocated`). Inventory goes *available → reserved → delivered*.
 - **Safeguards for anonymous reports.** A second report within 200 m and 2 hours is merged into the first ("reported by 2 people") instead of duplicated. A report nobody else confirms expires after 48 hours. Each device can send 30 reports per 10 minutes (DynamoDB counter with TTL), with API Gateway throttling on top.
 - **Delivery records without photos.** A volunteer records how many items were handed over, the time, and optionally their name. We deliberately never ask for photos of the people receiving help.
+- **Four cities, one switch.** Delhi, Lucknow, Patna and Chandigarh, the cities hit hardest by cold waves. Each has its own live forecast and hourly autopilot. Adding a city is one line in `src/weather.py` and one in `web/src/cities.js`; the table is already partitioned by city. Only Delhi carries demo data; the others start empty rather than with made-up reports.
+- **One map, three lenses.** The map changes with the task: reporters see needs and the nearest shelter with beds, donors see where people are waiting and their own 8 km reach, volunteers see only numbered runs. Markers group into counted bubbles when zoomed out.
 - **Honest shelter data.** Each shelter shows when its bed count was last updated. Counts not confirmed by the shelter in the last 24 hours say "call before sending someone".
 - **AI that never blocks the field.** Free-text reports go to Amazon Bedrock (Amazon Nova) for structured extraction. If Bedrock is unavailable, a rules parser that understands Hinglish (*log, bachche, kambal, razai, chai*) takes over, so a report never fails. *(During the hackathon, Bedrock invocation was restricted on our AWS account, so the live demo runs on the rules fallback. The Bedrock path is in `src/report_parser.py` and switches on with no code change once access is enabled.)*
 
@@ -120,7 +122,7 @@ Deploy `web/dist` to Amplify Hosting (*Deploy without Git*).
 - **Volunteer alerts:** SNS / WhatsApp push when the autopilot raises a cold-night alert
 - **Shelter caretaker login** to confirm bed counts each evening
 - **Volunteer verification** of anonymous reports, and a "picked up" step between reserved and delivered
-- **More cities:** the data model is already partitioned by city
+- **Bengaluru and Hyderabad** in a monsoon / flood-relief mode (same matching, different triggers)
 - Partner pilot with a Delhi night-run volunteer group
 
 ## License

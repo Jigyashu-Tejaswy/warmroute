@@ -2,7 +2,6 @@ import { demoApi, seedDemo } from "./demo.js";
 
 const BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 export const DEMO = !BASE;
-const CITY = "delhi";
 
 async function call(method, path, body) {
   const res = await fetch(BASE + path, {
@@ -17,10 +16,10 @@ async function call(method, path, body) {
 
 const awsApi = {
   parse: (text) => call("POST", "/parse", { text }),
-  createNeed: (body) => call("POST", "/needs", { city: CITY, ...body }),
-  createOffer: (body) => call("POST", "/offers", { city: CITY, ...body }),
-  deliver: (matchId, extra = {}) => call("POST", `/matches/${matchId}/deliver`, { city: CITY, ...extra }),
-  map: () => call("GET", `/map?city=${CITY}`),
+  createNeed: (body) => call("POST", "/needs", body),
+  createOffer: (body) => call("POST", "/offers", body),
+  deliver: (matchId, extra = {}) => call("POST", `/matches/${matchId}/deliver`, extra),
+  map: (city = "delhi") => call("GET", `/map?city=${encodeURIComponent(city)}`),
 };
 
 export const api = DEMO ? demoApi : awsApi;

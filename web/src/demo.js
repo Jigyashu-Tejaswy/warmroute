@@ -111,7 +111,7 @@ function pair(need, offer) {
   const d = km(need, offer);
   const what = fmtItems(give);
   const who = [need.hasChildren && "children", need.hasElderly && "elderly people"].filter(Boolean).join(" and ");
-  const reason = `${what} from ${offer.donorName || "a donor"} ${d.toFixed(1)} km away to ${need.people} people${who ? ` including ${who}` : ""} (urgency ${need.urgency}).`;
+  const reason = `${what} from ${offer.donorName || "a donor"} ${d.toFixed(1)} km away to ${need.people} people${who ? ` including ${who}` : ""} (priority ${need.urgency}/100).`;
   const match = {
     id: id(), offerId: offer.id, needId: need.id, items: give, distanceKm: Math.round(d * 100) / 100,
     pickup: { lat: offer.lat, lng: offer.lng, donorName: offer.donorName || "" },
@@ -166,7 +166,7 @@ export const demoApi = {
       return { ...dup, merged: true };
     }
     const need = {
-      id: id(), type: "NEED", city: "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, people: d.people || 1,
+      id: id(), type: "NEED", city: d.city || "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, people: d.people || 1,
       hasChildren: !!d.hasChildren, hasElderly: !!d.hasElderly, note: d.note || "", rawText: d.rawText || "",
       urgency: urgency(d.people || 1, d.hasChildren, d.hasElderly), urgencyWhy: urgencyWhy(d.people || 1, d.hasChildren, d.hasElderly),
       reports: 1, status: "open", createdAt: now(),
@@ -178,7 +178,7 @@ export const demoApi = {
   async createOffer(body) {
     const d = withParsed(body);
     const offer = {
-      id: id(), type: "OFFER", city: "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, donorName: d.donorName || "",
+      id: id(), type: "OFFER", city: d.city || "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, donorName: d.donorName || "",
       availableUntil: d.availableUntil || "", note: d.note || "", status: "open", createdAt: now(),
     };
     store.offers.push(offer);
@@ -202,15 +202,15 @@ export const demoApi = {
     }
     return m;
   },
-  async map() {
+  async map(city = "delhi") {
     const clone = (x) => JSON.parse(JSON.stringify(x));
     return clone({
       city: "delhi",
-      needs: store.needs.filter((n) => n.status === "open").sort((a, b) => b.urgency - a.urgency),
-      matchedNeeds: store.needs.filter((n) => n.status !== "open"),
-      offers: store.offers.filter((o) => o.status === "open"),
-      shelters: store.shelters,
-      matches: store.matches,
+      needs: store.needs.filter((n) => n.city === city && n.status === "open").sort((a, b) => b.urgency - a.urgency),
+      matchedNeeds: store.needs.filter((n) => n.city === city && n.status !== "open" && n.status !== "expired"),
+      offers: store.offers.filter((o) => o.city === city && o.status === "open"),
+      shelters: city === "delhi" ? store.shelters : [],
+      matches: store.matches.filter((m) => (store.needs.find((n) => n.id === m.needId) || {}).city === city),
     });
   },
 };

@@ -4,21 +4,24 @@ import MapView from "./MapView.jsx";
 import ReportForm from "./ReportForm.jsx";
 import RunList from "./RunList.jsx";
 import { t } from "./i18n.js";
+import { CITIES, cityName } from "./cities.js";
 
 const EMPTY = { needs: [], matchedNeeds: [], offers: [], shelters: [], matches: [] };
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
 const itemsCount = (items) => Object.values(items || {}).reduce((a, b) => a + b, 0);
 
 // Live Delhi temperature from Open-Meteo (free, no key).
-function useWeather() {
+function useWeather(city) {
   const [w, setW] = useState(null);
   useEffect(() => {
-    const url = "https://api.open-meteo.com/v1/forecast?latitude=28.61&longitude=77.21&current=temperature_2m&daily=temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=1";
+    setW(null);
+    const [lat, lng] = (CITIES[city] || CITIES.delhi).center;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m&daily=temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=1`;
     fetch(url)
       .then((r) => r.json())
       .then((d) => setW({ now: Math.round(d.current.temperature_2m), low: Math.round(d.daily.temperature_2m_min[0]) }))
       .catch(() => setW(null));
-  }, []);
+  }, [city]);
   return w;
 }
 
@@ -27,21 +30,31 @@ export default function App() {
   const [tab, setTab] = useState("need");
   const [pin, setPin] = useState(null);
   const [focus, setFocus] = useState(null);
+  const [selectedRun, setSelectedRun] = useState(null);
+  const selectRun = (m) => {
+    setSelectedRun(m.id);
+    setFocus({ bounds: [[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]] });
+  };
   const [error, setError] = useState("");
   const [lang, setLang] = useState(() => localStorage.getItem("wr-lang") || "en");
-  const weather = useWeather();
+  const [city, setCity] = useState(() => (CITIES[localStorage.getItem("wr-city")] ? localStorage.getItem("wr-city") : "delhi"));
+  const weather = useWeather(city);
   const tr = (k) => t(lang, k);
 
   const refresh = useCallback(async () => {
     try {
-      setData(await api.map());
+      setData(await api.map(city));
       setError("");
     } catch (e) {
       setError(`Could not load the map: ${e.message}`);
     }
-  }, []);
+  }, [city]);
 
   useEffect(() => {
+    setData(EMPTY);
+    setPin(null);
+    setSelectedRun(null);
+    localStorage.setItem("wr-city", city);
     ready.then(refresh);
     const id = setInterval(refresh, 10000);
     return () => clearInterval(id);
@@ -79,6 +92,9 @@ export default function App() {
             <div key={s.k} className="stat"><b>{s.v}</b><span>{tr(s.k)}</span></div>
           ))}
         </div>
+        <select className="cityset" value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
+          {Object.keys(CITIES).map((k) => <option key={k} value={k}>📍 {cityName(k, lang)}</option>)}
+        </select>
         <div className="langs" role="group" aria-label="Language">
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "hi" ? "on" : ""} onClick={() => setLang("hi")}>हिं</button>
@@ -87,6 +103,8 @@ export default function App() {
 
       {DEMO && <div className="demo">{tr("demo")}</div>}
       {error && <div className="error">{error}</div>}
+      {city !== "delhi" && !data.needs.length && !data.offers.length && !data.matches.length &&
+        <div className="demo">{tr("emptyCity")(cityName(city, lang))}</div>}
       {cold && <div className="coldbar">🥶 {tr("coldBanner")(w ? w.low : "")}</div>}
 
       <main className="body">
@@ -97,7 +115,7 @@ export default function App() {
               <span className="small">{tr("now")}{w ? ` · ${w.low}° ${tr("low")}` : ""}</span>
             </div>
             <div className="tonight-text">
-              <b>{tr("tonight")}</b>
+              <b>{tr("tonightIn")(cityName(city, lang))}</b>
               <span>{cold ? tr("coldAlert") : tr("chilly")}</span>
               {w && w.auto && <span className="auto">⚙️ {tr("autopilot")}</span>}
               <span className="tonight-nums">🧍 {waiting} {tr("waiting")} · 🛏️ {bedsFree} {tr("bedsEst")}</span>
@@ -105,28 +123,42 @@ export default function App() {
           </div>
 
           <nav className="tabs">
-            <button className={tab === "need" ? "on" : ""} onClick={() => setTab("need")}>🆘 {tr("tabNeed")}</button>
-            <button className={tab === "offer" ? "on" : ""} onClick={() => setTab("offer")}>🎁 {tr("tabOffer")}</button>
+            <button className={tab === "need" ? "on" : ""} onClick={() => { setTab("need"); setSelectedRun(null); }}>🆘 {tr("tabNeed")}</button>
+            <button className={tab === "offer" ? "on" : ""} onClick={() => { setTab("offer"); setSelectedRun(null); }}>🎁 {tr("tabOffer")}</button>
             <button className={tab === "runs" ? "on" : ""} onClick={() => setTab("runs")}>
               🚚 {tr("tabRuns")} {openRuns > 0 && <span className="count">{openRuns}</span>}
             </button>
           </nav>
 
           {tab === "runs" ? (
-            <RunList lang={lang} matches={data.matches} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onFocus={setFocus} />
+            <RunList lang={lang} matches={data.matches} selected={selectedRun} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onSelect={selectRun} />
           ) : (
-            <ReportForm key={tab} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); }} />
+            <ReportForm key={tab + city} city={city} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); }} />
           )}
         </aside>
 
         <section className="mapwrap">
-          <MapView data={data} pin={pin} onPick={(p) => placePin(p)} focus={focus} lang={lang} />
+          <MapView key={city} city={city} data={data} pin={pin} onPick={(p) => placePin(p)} focus={focus} lang={lang}
+                   mode={tab} selectedRun={selectedRun} onSelectRun={selectRun} />
           <div className="legend">
-            <span>🆘 {tr("lNeed")}</span>
-            <span>🎁 {tr("lOffer")}</span>
-            <span>🏠 {tr("lShelter")}</span>
-            <span><i className="dot done" /> {tr("lHelp")}</span>
-            <span><i className="line" /> {tr("lRun")}</span>
+            {tab === "need" && <>
+              <span>🆘 {tr("lNeed")}</span>
+              <span>🏠 {tr("lShelter")}</span>
+              <span><i className="line blue" /> {tr("lNearest")}</span>
+              <span className="faint">🎁 {tr("lOffer")}</span>
+            </>}
+            {tab === "offer" && <>
+              <span><i className="glow" /> {tr("lGlow")}</span>
+              <span><i className="ring" /> {tr("lReach")}</span>
+              <span>🎁 {tr("lOffer")}</span>
+            </>}
+            {tab === "runs" && <>
+              <span>🎁 {tr("pickup")}</span>
+              <span>🆘 {tr("drop")}</span>
+              <span><i className="line" /> {tr("lRun")}</span>
+              <span><i className="line green" /> {tr("delivered")}</span>
+            </>}
+            <span className="lenshint">{tr("lensHint")}</span>
           </div>
         </section>
       </main>

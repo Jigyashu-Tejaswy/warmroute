@@ -1,10 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
-import { fmtItems } from "./demo.js";
+import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
+import { fmtItems, km } from "./demo.js";
 import { t } from "./i18n.js";
+import { CITIES, inCity } from "./cities.js";
 
-const DELHI = [28.6, 77.225];
 const fmt = (items) => fmtItems(items) || "-";
 
 const hoursAgo = (iso) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5) : 999);
@@ -46,20 +46,61 @@ function Picker({ onPick }) {
 function FlyTo({ focus }) {
   const map = useMap();
   useEffect(() => {
-    if (focus) map.flyTo([focus.lat, focus.lng], 15, { duration: 0.8 });
+    if (!focus) return;
+    if (focus.bounds) map.flyToBounds(L.latLngBounds(focus.bounds).pad(0.35), { duration: 0.8, maxZoom: 15 });
+    else map.flyTo([focus.lat, focus.lng], 15, { duration: 0.8 });
   }, [focus, map]);
   return null;
 }
 
+// Track zoom so markers can be grouped when zoomed out.
+function useZoom() {
+  const map = useMap();
+  const [z, setZ] = useState(map.getZoom());
+  useMapEvents({ zoomend: () => setZ(map.getZoom()) });
+  return [z, map];
+}
+
+const CLUSTER_BELOW = 14; // zoom level at which every marker is shown on its own
+const CELL_PX = 56;
+
+// Simple screen-grid clustering: points that would overlap on screen become one bubble with a count.
+function Clustered({ items, render, color, emoji, weight = () => 1, faded = false }) {
+  const [zoom, map] = useZoom();
+  const groups = useMemo(() => {
+    if (zoom >= CLUSTER_BELOW) return items.map((i) => [i]);
+    const cells = new Map();
+    for (const it of items) {
+      const pt = map.project([it.lat, it.lng], zoom);
+      const key = `${Math.floor(pt.x / CELL_PX)}:${Math.floor(pt.y / CELL_PX)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(it);
+    }
+    return [...cells.values()];
+  }, [items, zoom, map]);
+  return groups.map((g) => {
+    if (g.length === 1) return render(g[0]);
+    const lat = g.reduce((a, x) => a + x.lat, 0) / g.length;
+    const lng = g.reduce((a, x) => a + x.lng, 0) / g.length;
+    const total = g.reduce((a, x) => a + weight(x), 0);
+    const size = 34 + Math.min(16, g.length * 2);
+    return (
+      <Marker key={`c-${g[0].id}`} position={[lat, lng]} icon={badge(emoji, color(g), size, "cluster", String(total))}
+              opacity={faded ? 0.35 : 1}
+              eventHandlers={{ click: () => map.flyToBounds(L.latLngBounds(g.map((x) => [x.lat, x.lng])).pad(0.4), { maxZoom: 15 }) }} />
+    );
+  });
+}
+
 // Fit the map to the data once, the first time it arrives.
-function FitOnce({ data }) {
+function FitOnce({ data, city }) {
   const map = useMap();
   const done = useRef(false);
   useEffect(() => {
     if (done.current) return;
     // Only Delhi-area points, so one stray test pin elsewhere can't zoom the map out.
     const pts = [...data.needs, ...data.offers, ...data.shelters, ...data.matchedNeeds]
-      .filter((p) => p.lat > 28.35 && p.lat < 28.95 && p.lng > 76.8 && p.lng < 77.45)
+      .filter((p) => inCity(city, p))
       .map((p) => [p.lat, p.lng]);
     if (pts.length < 2) return;
     map.fitBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: 14 });
@@ -69,10 +110,89 @@ function FitOnce({ data }) {
   return null;
 }
 
-export default function MapView({ data, pin, onPick, focus, lang }) {
+function nearestShelter(pin, shelters) {
+  let best = null;
+  for (const s of shelters) {
+    if (!(s.bedsFree > 0)) continue;
+    const d = km(pin, s);
+    if (!best || d < best.d) best = { s, d };
+  }
+  return best;
+}
+
+// Pill marker for numbered run stops, e.g. "🎁 1,2" when one donor serves two runs.
+const runIcon = (text, bg) => {
+  const w = 26 + text.length * 7;
+  return L.divIcon({
+    className: "wr-icon",
+    html: `<div class="wr-pill" style="--bg:${bg}">${text}</div>`,
+    iconSize: [w, 26], iconAnchor: [w / 2, 13],
+  });
+};
+
+// Runs sharing a pickup (or drop) spot share one numbered marker.
+const sameSpot = (a, b) => Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lng - b.lng) < 1e-5;
+const firstAt = (runs, m, end) => runs.findIndex((r) => sameSpot(r[end], m[end]));
+function runsAt(runs, m, end, onlyId) {
+  const nums = runs.map((r, i) => (sameSpot(r[end], m[end]) ? { id: r.id, n: i + 1 } : null)).filter(Boolean);
+  if (onlyId !== undefined) return nums.some((x) => x.id === onlyId);
+  return nums.map((x) => x.n).join(",");
+}
+
+// One map, three lenses: the active tab decides what stands out and what fades.
+export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi" }) {
   const tr = (k) => t(lang, k);
+  const isNeed = mode === "need", isOffer = mode === "offer", isRuns = mode === "runs";
+  const openRuns = data.matches.filter((m) => m.status !== "delivered");
+  const doneRuns = data.matches.filter((m) => m.status === "delivered");
+  const near = isNeed && pin ? nearestShelter(pin, data.shelters) : null;
+  const reach = isOffer && pin
+    ? data.needs.filter((n) => km(n, pin) <= 8).reduce((a, n) => a + (n.people || 1), 0)
+    : 0;
+
+  const shelterMarker = (s) => (
+    <Marker key={s.id} position={[s.lat, s.lng]} icon={shelterIcon} opacity={isOffer ? 0.45 : 1}>
+      <Popup>
+        <b>{s.name}</b><br />
+        {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
+        {tr("stock")}: {fmt(s.stock)}<br />
+        <span className="fresh">🕒 {tr("updated")(hoursAgo(s.updatedAt))}</span><br />
+        {s.bedsConfirmed && hoursAgo(s.updatedAt) < 24
+          ? <span className="fresh">✔️ {tr("bedsConfirmed")}</span>
+          : <span className="warn">⚠️ {tr("bedsUnconfirmed")}</span>}
+        {s.phone && <><br />📞 <a href={`tel:${s.phone}`}>{s.phone}</a></>}
+      </Popup>
+    </Marker>
+  );
+  const offerMarker = (o) => (
+    <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon} opacity={isNeed ? 0.4 : 1}>
+      <Popup>
+        <b>{tr("offerPop")} {o.donorName || tr("donor")}</b><br />
+        {tr("stillAvail")}: {fmt(o.items)}<br />
+        {o.availableUntil && <>{tr("until")} {o.availableUntil}</>}
+      </Popup>
+    </Marker>
+  );
+  const needMarker = (n) => (
+    <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
+      <Popup>
+        <b>{n.people} {tr("needPop")}</b><br />
+        {tr("urgency")} <b>{n.urgency}/100</b>
+        {n.urgencyWhy && n.urgencyWhy.length > 0 && (
+          <div className="why">
+            {n.urgencyWhy.map((w) => <span key={w.k}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k} +{w.pts}</span>)}
+          </div>
+        )}
+        {n.reports > 1 && <div className="fresh">👥 {tr("reports")(n.reports)}</div>}
+        {fmt(n.items)}<br />
+        <i>{n.rawText || n.note}</i>
+      </Popup>
+    </Marker>
+  );
+  const maxUrg = (g) => urgencyColor(Math.max(...g.map((n) => n.urgency || 0)));
+
   return (
-    <MapContainer center={DELHI} zoom={12} className="map">
+    <MapContainer center={(CITIES[city] || CITIES.delhi).center} zoom={12} className="map">
       <TileLayer
         attribution='Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
         url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
@@ -84,65 +204,74 @@ export default function MapView({ data, pin, onPick, focus, lang }) {
       />
       <Picker onPick={onPick} />
       <FlyTo focus={focus} />
-      <FitOnce data={data} />
+      <FitOnce data={data} city={city} />
 
-      {data.matches.map((m) => (
-        <Polyline
-          key={m.id}
-          positions={[[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]]}
-          pathOptions={{ color: m.status === "delivered" ? "#2e7d32" : "#7b1fa2", weight: 4, opacity: 0.85, dashArray: m.status === "delivered" ? null : "8 8" }}
-        >
-          <Tooltip sticky>{m.reason}</Tooltip>
+      {/* Runs lens: only delivery runs, numbered like the list; the selected one stands out. */}
+      {isRuns && doneRuns.map((m) => (
+        <Polyline key={m.id} positions={[[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]]}
+                  pathOptions={{ color: "#2e7d32", weight: 3, opacity: 0.35 }} />
+      ))}
+      {isRuns && openRuns.map((m, i) => {
+        const sel = selectedRun === m.id;
+        const dim = selectedRun && !sel;
+        return [
+          <Polyline key={m.id} positions={[[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]]}
+                    eventHandlers={{ click: () => onSelectRun && onSelectRun(m) }}
+                    pathOptions={{ color: "#7b1fa2", weight: sel ? 7 : 4, opacity: dim ? 0.2 : 0.9, dashArray: sel ? null : "8 8" }}>
+            <Tooltip sticky>{tr("run")} {i + 1}: {m.reason}</Tooltip>
+          </Polyline>,
+          firstAt(openRuns, m, "pickup") === i && (
+            <Marker key={`p-${m.id}`} position={[m.pickup.lat, m.pickup.lng]}
+                    icon={runIcon(`🎁 ${runsAt(openRuns, m, "pickup")}`, "#2e7d32")}
+                    opacity={dim && !runsAt(openRuns, m, "pickup", selectedRun) ? 0.3 : 1}
+                    eventHandlers={{ click: () => onSelectRun && onSelectRun(m) }}>
+              <Tooltip>{tr("pickup")}: {m.pickup.donorName || tr("donor")}</Tooltip>
+            </Marker>
+          ),
+          firstAt(openRuns, m, "drop") === i &&
+          <Marker key={`d-${m.id}`} position={[m.drop.lat, m.drop.lng]} icon={runIcon(`🆘 ${runsAt(openRuns, m, "drop")}`, "#7b1fa2")}
+                  opacity={dim ? 0.3 : 1} zIndexOffset={sel ? 1000 : 0} eventHandlers={{ click: () => onSelectRun && onSelectRun(m) }}>
+            <Tooltip>{tr("drop")}: {m.drop.note || tr("pinned")}</Tooltip>
+          </Marker>,
+        ];
+      })}
+
+      {/* Give-help lens: a soft glow where people are waiting, and the donor's 8 km reach. */}
+      {isOffer && data.needs.map((n) => (
+        <Circle key={`h-${n.id}`} center={[n.lat, n.lng]} radius={300 + 60 * Math.min(n.people || 1, 20)}
+                pathOptions={{ stroke: false, fillColor: "#e53935", fillOpacity: 0.16 }} interactive={false} />
+      ))}
+      {isOffer && pin && (
+        <Circle center={[pin.lat, pin.lng]} radius={8000}
+                pathOptions={{ color: "#2e7d32", weight: 2, dashArray: "6 6", fillColor: "#2e7d32", fillOpacity: 0.05 }} interactive={false}>
+          <Tooltip permanent direction="top">{tr("reach")(reach)}</Tooltip>
+        </Circle>
+      )}
+
+      {/* Report lens: the nearest shelter with free beds, from the pin. */}
+      {near && (
+        <Polyline positions={[[pin.lat, pin.lng], [near.s.lat, near.s.lng]]}
+                  pathOptions={{ color: "#1976d2", weight: 3, dashArray: "4 8" }}>
+          <Tooltip permanent direction="center" className="neartip">
+            🏠 {tr("nearest")(near.s.name, near.d.toFixed(1), near.s.bedsFree)}
+          </Tooltip>
         </Polyline>
-      ))}
+      )}
 
-      {data.shelters.map((s) => (
-        <Marker key={s.id} position={[s.lat, s.lng]} icon={shelterIcon}>
-          <Popup>
-            <b>{s.name}</b><br />
-            {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
-            {tr("stock")}: {fmt(s.stock)}<br />
-            <span className="fresh">🕒 {tr("updated")(hoursAgo(s.updatedAt))}</span><br />
-            {s.bedsConfirmed && hoursAgo(s.updatedAt) < 24
-              ? <span className="fresh">✔️ {tr("bedsConfirmed")}</span>
-              : <span className="warn">⚠️ {tr("bedsUnconfirmed")}</span>}
-            {s.phone && <><br />📞 <a href={`tel:${s.phone}`}>{s.phone}</a></>}
-          </Popup>
-        </Marker>
-      ))}
-
-      {data.matchedNeeds.map((n) => (
-        <Marker key={n.id} position={[n.lat, n.lng]} icon={n.status === "delivered" ? doneIcon : helpIcon}>
+      {!isRuns && (
+        <Clustered items={data.shelters} render={shelterMarker} emoji="🏠" color={() => "#1976d2"}
+                   faded={isOffer} />
+      )}
+      {!isRuns && isOffer && <Clustered items={data.offers} render={offerMarker} emoji="🎁" color={() => "#2e7d32"} />}
+      {isNeed && data.offers.map(offerMarker)}
+      {isNeed && data.matchedNeeds.map((n) => (
+        <Marker key={n.id} position={[n.lat, n.lng]} icon={n.status === "delivered" ? doneIcon : helpIcon} opacity={0.6}>
           <Popup><b>{n.status === "delivered" ? tr("deliveredPop") : tr("helpOnWay")}</b><br />{n.note}</Popup>
         </Marker>
       ))}
-
-      {data.offers.map((o) => (
-        <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon}>
-          <Popup>
-            <b>{tr("offerPop")} {o.donorName || tr("donor")}</b><br />
-            {tr("stillAvail")}: {fmt(o.items)}<br />
-            {o.availableUntil && <>{tr("until")} {o.availableUntil}</>}
-          </Popup>
-        </Marker>
-      ))}
-
-      {data.needs.map((n) => (
-        <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
-          <Popup>
-            <b>{n.people} {tr("needPop")}</b><br />
-            {tr("urgency")} <b>{n.urgency}/100</b>
-            {n.urgencyWhy && n.urgencyWhy.length > 0 && (
-              <div className="why">
-                {n.urgencyWhy.map((w) => <span key={w.k}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k} +{w.pts}</span>)}
-              </div>
-            )}
-            {n.reports > 1 && <div className="fresh">👥 {tr("reports")(n.reports)}</div>}
-            {fmt(n.items)}<br />
-            <i>{n.rawText || n.note}</i>
-          </Popup>
-        </Marker>
-      ))}
+      {!isRuns && (
+        <Clustered items={data.needs} render={needMarker} emoji="🆘" color={maxUrg} weight={(n) => n.people || 1} />
+      )}
 
       {pin && <Marker position={[pin.lat, pin.lng]} icon={pinIcon} zIndexOffset={2000} />}
     </MapContainer>

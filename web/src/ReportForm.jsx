@@ -7,12 +7,17 @@ const EXAMPLES = {
   offer: "Hamare paas 15 razai aur 20 chai hai, aaj raat 11 baje tak",
 };
 
-// Delhi-area bounding box for place search.
-const VIEWBOX = "76.84,28.88,77.35,28.40";
+import { CITIES } from "./cities.js";
+
+// Place search is limited to the selected city's area.
+const viewbox = (city) => {
+  const [lat, lng] = (CITIES[city] || CITIES.delhi).center;
+  return `${lng - 0.3},${lat + 0.3},${lng + 0.3},${lat - 0.3}`;
+};
 
 const Speech = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-export default function ReportForm({ kind, pin, onPin, onSaved, lang }) {
+export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "delhi" }) {
   const tr = (k) => t(lang, k);
   const [text, setText] = useState("");
   const [name, setName] = useState("");
@@ -41,7 +46,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang }) {
     if (!q.trim()) return;
     setLocMsg("");
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${VIEWBOX}&bounded=1&q=${encodeURIComponent(q)}`;
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=${viewbox(city)}&bounded=1&q=${encodeURIComponent(q)}`;
       const r = await (await fetch(url, { headers: { "Accept-Language": lang === "hi" ? "hi,en" : "en" } })).json();
       setResults(r);
       if (!r.length) setLocMsg(tr("noResults"));
@@ -93,7 +98,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang }) {
     setBusy(true);
     setMsg(null);
     try {
-      const body = { lat: pin.lat, lng: pin.lng, text };
+      const body = { city, lat: pin.lat, lng: pin.lng, text };
       if (pin.label) body.note = pin.label;
       if (!isNeed && name) body.donorName = name;
       const saved = isNeed ? await api.createNeed(body) : await api.createOffer(body);

@@ -36,7 +36,7 @@ function DeliverForm({ m, lang, onDone, onCancel }) {
   );
 }
 
-export default function RunList({ matches, onDeliver, onFocus, lang }) {
+export default function RunList({ matches, onDeliver, onSelect, selected, lang }) {
   const tr = (k) => t(lang, k);
   const [open_, setOpen] = useState(null);
   const open = matches.filter((m) => m.status !== "delivered");
@@ -48,9 +48,9 @@ export default function RunList({ matches, onDeliver, onFocus, lang }) {
     <div className="runs">
       {open.length > 0 && <h3>{tr("toDeliver")} ({open.length})</h3>}
       {open.map((m, i) => (
-        <div key={m.id} className="run" onMouseEnter={() => onFocus(m.drop)} onClick={() => onFocus(m.drop)}>
+        <div key={m.id} className={`run ${selected === m.id ? "sel" : ""}`} onClick={() => onSelect(m)}>
           <div className="runhead">
-            <b>🚚 {tr("run")} {i + 1}: {fmt(m.items)}</b>
+            <b><span className="runno">{i + 1}</span> {fmt(m.items)}</b>
             <span className="km">{m.distanceKm} km</span>
           </div>
           <div className="small">🔒 {tr("reserved")}</div>

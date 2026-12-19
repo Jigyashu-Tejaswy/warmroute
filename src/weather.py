@@ -10,7 +10,13 @@ import urllib.request
 
 import db
 
-CITIES = {"delhi": (28.61, 77.21)}
+# Cities with severe winter nights. Adding a city = one line here + one in web/src/cities.js.
+CITIES = {
+    "delhi": (28.61, 77.21),
+    "lucknow": (26.85, 80.95),
+    "patna": (25.59, 85.14),
+    "chandigarh": (30.73, 76.78),
+}
 COLD_C = 8  # below this, urgency gets a cold boost
 
 

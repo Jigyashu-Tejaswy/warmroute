@@ -166,7 +166,7 @@ def explain_match(need: dict, offer: dict, give: dict, km: float) -> str:
         f"{km:.1f} km away to {need.get('people', 1)} people"
         + (" including children" if need.get("hasChildren") else "")
         + (" and elderly" if need.get("hasElderly") else "")
-        + f" (urgency {need.get('urgency', 0)})."
+        + f" (priority {need.get('urgency', 0)}/100)."
     )
     try:
         prompt = (

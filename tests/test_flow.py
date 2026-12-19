@@ -178,3 +178,16 @@ def test_rate_limit(app):
     api, db, _ = app
     assert all(db.allow_report("1.2.3.4") for _ in range(db.RATE_LIMIT))
     assert not db.allow_report("1.2.3.4") and db.allow_report("5.6.7.8")
+
+
+def test_autopilot_covers_every_city(app, monkeypatch):
+    api, db, _ = app
+    import weather
+    monkeypatch.setattr(weather, "fetch_forecast", lambda lat, lng: {"nowC": 6.0, "lowC": 4.0})
+    out = weather.handler({}, None)
+    assert set(out) == {"delhi", "lucknow", "patna", "chandigarh"}
+    call(api, "POST", "/needs", {"city": "lucknow", "lat": 26.85, "lng": 80.95, "items": {"blanket": 3}, "people": 3})
+    _, m = call(api, "GET", "/map", qs={"city": "lucknow"})
+    assert m["weather"]["coldAlert"] and len(m["needs"]) == 1
+    _, d = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert d["needs"] == []
