@@ -55,9 +55,13 @@ function FitOnce({ data }) {
   const done = useRef(false);
   useEffect(() => {
     if (done.current) return;
-    const pts = [...data.needs, ...data.offers, ...data.shelters, ...data.matchedNeeds].map((p) => [p.lat, p.lng]);
+    // Only Delhi-area points, so one stray test pin elsewhere can't zoom the map out.
+    const pts = [...data.needs, ...data.offers, ...data.shelters, ...data.matchedNeeds]
+      .filter((p) => p.lat > 28.35 && p.lat < 28.95 && p.lng > 76.8 && p.lng < 77.45)
+      .map((p) => [p.lat, p.lng]);
     if (pts.length < 2) return;
     map.fitBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: 14 });
+    if (map.getZoom() < 12) map.setZoom(12);
     done.current = true;
   }, [data, map]);
   return null;
@@ -68,10 +72,13 @@ export default function MapView({ data, pin, onPick, focus, lang }) {
   return (
     <MapContainer center={DELHI} zoom={12} className="map">
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-        subdomains="abcd"
-        maxZoom={19}
+        attribution='Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
+        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+        maxZoom={16}
+      />
+      <TileLayer
+        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+        maxZoom={16}
       />
       <Picker onPick={onPick} />
       <FlyTo focus={focus} />
