@@ -55,9 +55,9 @@ function FailForm({ lang, onPick, onCancel }) {
 const mapsUrl = (m) => `https://www.google.com/maps/dir/?api=1&waypoints=${m.pickup.lat},${m.pickup.lng}&destination=${m.drop.lat},${m.drop.lng}&travelmode=driving&dir_action=navigate`;
 
 // Report-to-delivery times in minutes for delivered runs.
-function impact(matches, needs) {
+function impact(matches, needs, sample) {
   const byId = Object.fromEntries(needs.map((n) => [n.id, n]));
-  const done = matches.filter((m) => m.status === "delivered" && m.deliveredAt);
+  const done = matches.filter((m) => m.status === "delivered" && m.deliveredAt && !!m.sample === sample);
   const people = new Set(), mins = [];
   let reached = 0;
   for (const m of done) {
@@ -74,7 +74,10 @@ export default function RunList({ matches, onDeliver, onStart, onFail, onSelect,
   const tr = (k) => t(lang, k);
   const fmt = (items) => fmtL(lang, items) || "-";
   const byId = Object.fromEntries(needs.map((n) => [n.id, n]));
-  const imp = impact(matches, needs);
+  // Real deliveries count on their own. Demo data is only shown, clearly labelled, while nothing real exists yet.
+  const real = impact(matches, needs, false);
+  const imp = real.runs > 0 ? real : impact(matches, needs, true);
+  const impSample = real.runs === 0 && imp.runs > 0;
   const dur = (m) => (m < 120 ? `${Math.max(1, Math.round(m))} ${tr("min")}` : `${(m / 60).toFixed(1)} ${tr("hr")}`);
   const [open_, setOpen] = useState(null);   // run with the delivery form open
   const [failing, setFailing] = useState(null);
@@ -99,7 +102,7 @@ export default function RunList({ matches, onDeliver, onStart, onFail, onSelect,
       {note && <div className="msg" role="status">{note}</div>}
       {imp.runs > 0 && (
         <div className="impact">
-          <b>{tr("impact")}</b>
+          <b>{tr("impact")}</b>{impSample && <span className="sampletag">{tr("sample")}</span>}
           <div><span className="big">{imp.reached}</span> {tr("reached")}</div>
           {imp.median !== null && <div><span className="big">{dur(imp.median)}</span> {tr("median")}</div>}
         </div>
