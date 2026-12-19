@@ -7,6 +7,8 @@ import { t } from "./i18n.js";
 const DELHI = [28.6, 77.225];
 const fmt = (items) => fmtItems(items) || "-";
 
+const hoursAgo = (iso) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5) : 999);
+
 function urgencyColor(u) {
   if (u >= 40) return "#d32f2f";
   if (u >= 25) return "#f57c00";
@@ -99,7 +101,12 @@ export default function MapView({ data, pin, onPick, focus, lang }) {
           <Popup>
             <b>{s.name}</b><br />
             {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
-            {tr("stock")}: {fmt(s.stock)}
+            {tr("stock")}: {fmt(s.stock)}<br />
+            <span className="fresh">🕒 {tr("updated")(hoursAgo(s.updatedAt))}</span><br />
+            {s.bedsConfirmed && hoursAgo(s.updatedAt) < 24
+              ? <span className="fresh">✔️ {tr("bedsConfirmed")}</span>
+              : <span className="warn">⚠️ {tr("bedsUnconfirmed")}</span>}
+            {s.phone && <><br />📞 <a href={`tel:${s.phone}`}>{s.phone}</a></>}
           </Popup>
         </Marker>
       ))}
@@ -124,7 +131,13 @@ export default function MapView({ data, pin, onPick, focus, lang }) {
         <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
           <Popup>
             <b>{n.people} {tr("needPop")}</b><br />
-            {tr("urgency")} {n.urgency}/100{n.hasChildren ? ` · ${tr("children")}` : ""}{n.hasElderly ? ` · ${tr("elderly")}` : ""}<br />
+            {tr("urgency")} <b>{n.urgency}/100</b>
+            {n.urgencyWhy && n.urgencyWhy.length > 0 && (
+              <div className="why">
+                {n.urgencyWhy.map((w) => <span key={w.k}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k} +{w.pts}</span>)}
+              </div>
+            )}
+            {n.reports > 1 && <div className="fresh">👥 {tr("reports")(n.reports)}</div>}
             {fmt(n.items)}<br />
             <i>{n.rawText || n.note}</i>
           </Popup>

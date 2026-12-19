@@ -25,6 +25,17 @@ const EN = {
   needPop: "people need help", offerPop: "Offer from", stillAvail: "Still available", beds: "Beds free", stock: "Stock",
   helpOnWay: "Help on the way", deliveredPop: "Delivered",
   demo: "Demo mode: data lives in your browser.",
+  coldBanner: (c) => `Cold-night alert: ${c}°C tonight. Urgency raised for everyone still outside. Children and elderly first.`,
+  autopilot: "Cold-night autopilot checks the forecast every hour",
+  why: { people: (v) => `${v} people`, children: () => "children", elderly: () => "elderly",
+         cold: (v) => `${v}°C tonight`, waiting: (v) => `waiting ${v} h` },
+  whyLabel: "Why", reports: (n) => `Reported by ${n} people`,
+  savedMerged: (n) => `Someone already reported this spot. We added your details to it (${n} reports now).`,
+  reserved: "Reserved for this family", howMany: "How many did you hand over?", yourNameOpt: "Your name (optional)",
+  confirm: "Confirm delivery", cancel: "Cancel", at: "at", by: "by",
+  updated: (h) => (h < 1 ? "Updated just now" : h < 48 ? `Updated ${Math.round(h)} h ago` : `Updated ${Math.round(h / 24)} days ago`),
+  bedsConfirmed: "Beds confirmed by shelter", bedsUnconfirmed: "Bed count not confirmed. Call before sending someone.",
+  bedsEst: "shelter beds (est.)",
 };
 
 const HI = {
@@ -53,6 +64,17 @@ const HI = {
   needPop: "लोगों को मदद चाहिए", offerPop: "मदद:", stillAvail: "बचा हुआ", beds: "खाली बेड", stock: "स्टॉक",
   helpOnWay: "मदद रास्ते में", deliveredPop: "पहुँच गया",
   demo: "डेमो मोड: डेटा आपके ब्राउज़र में है।",
+  coldBanner: (c) => `शीत लहर अलर्ट: आज रात ${c}°C। बाहर सोए सभी लोगों की ज़रूरत बढ़ाई गई। बच्चे और बुज़ुर्ग पहले।`,
+  autopilot: "ठंडी रात ऑटोपायलट हर घंटे मौसम जाँचता है",
+  why: { people: (v) => `${v} लोग`, children: () => "बच्चे", elderly: () => "बुज़ुर्ग",
+         cold: (v) => `आज रात ${v}°C`, waiting: (v) => `${v} घंटे से इंतज़ार` },
+  whyLabel: "क्यों", reports: (n) => `${n} लोगों ने रिपोर्ट किया`,
+  savedMerged: (n) => `इस जगह की रिपोर्ट पहले से है। आपकी जानकारी उसमें जोड़ दी गई (${n} रिपोर्ट)।`,
+  reserved: "इस परिवार के लिए रखा गया", howMany: "कितना दिया?", yourNameOpt: "आपका नाम (वैकल्पिक)",
+  confirm: "डिलीवरी पक्की करें", cancel: "रद्द", at: "समय", by: "द्वारा",
+  updated: (h) => (h < 1 ? "अभी अपडेट हुआ" : h < 48 ? `${Math.round(h)} घंटे पहले अपडेट` : `${Math.round(h / 24)} दिन पहले अपडेट`),
+  bedsConfirmed: "शेल्टर ने बेड पक्के किए", bedsUnconfirmed: "बेड पक्के नहीं। किसी को भेजने से पहले फ़ोन करें।",
+  bedsEst: "शेल्टर बेड (अनुमान)",
 };
 
 export function t(lang, key) {

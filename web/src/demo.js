@@ -78,8 +78,15 @@ export function parseRules(text) {
   };
 }
 
+// Mirrors urgency_breakdown in src/db.py: a score plus the reasons behind it.
+export function urgencyWhy(people, hasChildren, hasElderly) {
+  const why = [{ k: "people", v: people, pts: Math.min(people, 20) * 3 }];
+  if (hasChildren) why.push({ k: "children", pts: 15 });
+  if (hasElderly) why.push({ k: "elderly", pts: 15 });
+  return why;
+}
 export function urgency(people, hasChildren, hasElderly) {
-  return Math.min(100, Math.min(people, 20) * 3 + (hasChildren ? 15 : 0) + (hasElderly ? 15 : 0));
+  return Math.min(100, urgencyWhy(people, hasChildren, hasElderly).reduce((a, w) => a + w.pts, 0));
 }
 
 export function km(a, b) {
@@ -109,7 +116,7 @@ function pair(need, offer) {
     id: id(), offerId: offer.id, needId: need.id, items: give, distanceKm: Math.round(d * 100) / 100,
     pickup: { lat: offer.lat, lng: offer.lng, donorName: offer.donorName || "" },
     drop: { lat: need.lat, lng: need.lng, note: need.note || "" },
-    reason, status: "assigned", createdAt: now(),
+    reason, status: "reserved", createdAt: now(),
   };
   store.matches.unshift(match);
   need.items = subtract(need.items, give);
@@ -146,10 +153,23 @@ export const demoApi = {
   async parse(text) { return parseRules(text); },
   async createNeed(body) {
     const d = withParsed(body);
+    // Same spot (200 m) within 2 hours: merge into the open report instead of duplicating it.
+    const dup = store.needs.find((n) => n.status === "open" && km(n, d) <= 0.2 && Date.now() - new Date(n.createdAt) < 2 * 36e5);
+    if (dup) {
+      for (const [k, v] of Object.entries(d.items || {})) dup.items[k] = Math.max(dup.items[k] || 0, v);
+      dup.people = Math.max(dup.people, d.people || 1);
+      dup.hasChildren = dup.hasChildren || !!d.hasChildren;
+      dup.hasElderly = dup.hasElderly || !!d.hasElderly;
+      dup.urgency = urgency(dup.people, dup.hasChildren, dup.hasElderly);
+      dup.urgencyWhy = urgencyWhy(dup.people, dup.hasChildren, dup.hasElderly);
+      dup.reports = (dup.reports || 1) + 1;
+      return { ...dup, merged: true };
+    }
     const need = {
       id: id(), type: "NEED", city: "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, people: d.people || 1,
       hasChildren: !!d.hasChildren, hasElderly: !!d.hasElderly, note: d.note || "", rawText: d.rawText || "",
-      urgency: urgency(d.people || 1, d.hasChildren, d.hasElderly), status: "open", createdAt: now(),
+      urgency: urgency(d.people || 1, d.hasChildren, d.hasElderly), urgencyWhy: urgencyWhy(d.people || 1, d.hasChildren, d.hasElderly),
+      reports: 1, status: "open", createdAt: now(),
     };
     store.needs.push(need);
     matchNeed(need);
@@ -166,14 +186,17 @@ export const demoApi = {
     return offer;
   },
   async createShelter(body) {
-    const s = { id: id(), type: "SHELTER", ...body };
+    const s = { id: id(), type: "SHELTER", bedsConfirmed: false, updatedAt: now(), ...body };
     store.shelters.push(s);
     return s;
   },
-  async deliver(matchId) {
+  async deliver(matchId, extra = {}) {
     const m = store.matches.find((x) => x.id === matchId);
-    if (m) {
+    if (m && m.status !== "delivered") {
       m.status = "delivered";
+      m.deliveredAt = now();
+      m.deliveredItems = extra.items || m.items;
+      m.deliveredBy = (extra.volunteer || "").slice(0, 40);
       const n = store.needs.find((x) => x.id === m.needId);
       if (n && n.status === "matched" && !store.matches.some((x) => x.needId === n.id && x.status !== "delivered")) n.status = "delivered";
     }

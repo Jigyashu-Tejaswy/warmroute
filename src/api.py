@@ -6,7 +6,10 @@ POST /offers    {"city","lat","lng", "text"? | structured}  -> saved offer
 POST /shelters  {"city","lat","lng","name","bedsTotal","bedsFree","stock"}
 GET  /map?city=delhi                                          -> open needs, open offers, shelters, recent matches
 GET  /matches?city=delhi                                      -> recent matches (volunteer runs)
-POST /matches/{id}/deliver                                    -> volunteer marks a drop delivered
+POST /matches/{id}/deliver  {"items"?, "volunteer"?}         -> volunteer records a drop (quantity + time)
+
+Anonymous reports are rate limited per device (IP) and a second report of the same spot within
+2 hours is merged into the first ("reports" goes up) instead of creating a duplicate.
 """
 import json
 
@@ -64,11 +67,16 @@ def handler(event, context):
                 return _resp(400, {"error": "text is required"})
             return _resp(200, parser.parse(text))
 
+        if route in ("POST /needs", "POST /offers") and \
+                not db.allow_report(event["requestContext"]["http"].get("sourceIp", "")):
+            return _resp(429, {"error": "Too many reports from this device. Please wait a few minutes."})
+
         if route == "POST /needs":
             body = _body(event)
             city, lat, lng = _location(body)
             data = _merge_parsed(body) | {"lat": lat, "lng": lng}
-            return _resp(201, _clean(db.put_need(city, data)))
+            need = db.put_need(city, data)
+            return _resp(200 if need.get("merged") else 201, _clean(need))
 
         if route == "POST /offers":
             body = _body(event)
@@ -90,6 +98,7 @@ def handler(event, context):
                 "offers": [_clean(i) for i in db.by_gsi(f"CITY#{city}#OFFER#open")],
                 "shelters": [_clean(i) for i in db.by_gsi(f"CITY#{city}#SHELTER")],
                 "matches": [_clean(i) for i in db.by_gsi(f"CITY#{city}#MATCH", limit=50, ascending=False)],
+                "weather": _clean(db.get_weather(city) or {}) or None,
             })
 
         if route == "GET /matches":
@@ -99,7 +108,9 @@ def handler(event, context):
         if event["requestContext"]["http"]["method"] == "POST" and event["rawPath"].startswith("/matches/") \
                 and event["rawPath"].endswith("/deliver"):
             match_id = event["rawPath"].split("/")[2]
-            match = db.deliver_match(match_id)
+            body = _body(event)
+            items = body.get("items") if isinstance(body.get("items"), dict) else None
+            match = db.deliver_match(match_id, items, str(body.get("volunteer", "")))
             if not match:
                 return _resp(404, {"error": "match not found"})
             return _resp(200, _clean(match))

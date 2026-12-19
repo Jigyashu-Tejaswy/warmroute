@@ -56,14 +56,16 @@ export default function App() {
 
   const waiting = sum(data.needs, (n) => n.people);
   const bedsFree = sum(data.shelters, (s) => s.bedsFree);
-  const openRuns = data.matches.filter((m) => m.status === "assigned").length;
+  const openRuns = data.matches.filter((m) => m.status !== "delivered").length;
   const stats = [
     { k: "openNeeds", v: data.needs.length },
     { k: "peopleWaiting", v: waiting },
     { k: "itemsMatched", v: sum(data.matches, (m) => itemsCount(m.items)) },
-    { k: "itemsDelivered", v: sum(data.matches.filter((m) => m.status === "delivered"), (m) => itemsCount(m.items)) },
+    { k: "itemsDelivered", v: sum(data.matches.filter((m) => m.status === "delivered"), (m) => itemsCount(m.deliveredItems || m.items)) },
   ];
-  const cold = weather && weather.low <= 8;
+  // Prefer the backend's hourly reading (it also drives the urgency boost); fall back to a direct fetch.
+  const w = data.weather ? { now: Math.round(data.weather.nowC), low: Math.round(data.weather.lowC), auto: true } : weather;
+  const cold = data.weather ? !!data.weather.coldAlert : !!(w && w.low < 8);
 
   return (
     <div className={`app lang-${lang}`}>
@@ -85,18 +87,20 @@ export default function App() {
 
       {DEMO && <div className="demo">{tr("demo")}</div>}
       {error && <div className="error">{error}</div>}
+      {cold && <div className="coldbar">🥶 {tr("coldBanner")(w ? w.low : "")}</div>}
 
       <main className="body">
         <aside className="panel">
           <div className={`tonight ${cold ? "cold" : ""}`}>
             <div className="tonight-temp">
-              <span className="big">{weather ? `${weather.now}°` : "–"}</span>
-              <span className="small">{tr("now")}{weather ? ` · ${weather.low}° ${tr("low")}` : ""}</span>
+              <span className="big">{w ? `${w.now}°` : "–"}</span>
+              <span className="small">{tr("now")}{w ? ` · ${w.low}° ${tr("low")}` : ""}</span>
             </div>
             <div className="tonight-text">
               <b>{tr("tonight")}</b>
               <span>{cold ? tr("coldAlert") : tr("chilly")}</span>
-              <span className="tonight-nums">🧍 {waiting} {tr("waiting")} · 🛏️ {bedsFree} {tr("bedsFree")}</span>
+              {w && w.auto && <span className="auto">⚙️ {tr("autopilot")}</span>}
+              <span className="tonight-nums">🧍 {waiting} {tr("waiting")} · 🛏️ {bedsFree} {tr("bedsEst")}</span>
             </div>
           </div>
 
@@ -109,7 +113,7 @@ export default function App() {
           </nav>
 
           {tab === "runs" ? (
-            <RunList lang={lang} matches={data.matches} onDeliver={async (id) => { await api.deliver(id); refresh(); }} onFocus={setFocus} />
+            <RunList lang={lang} matches={data.matches} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onFocus={setFocus} />
           ) : (
             <ReportForm key={tab} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); }} />
           )}

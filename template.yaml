@@ -40,10 +40,16 @@ Resources:
           Projection: { ProjectionType: ALL }
       StreamSpecification:
         StreamViewType: NEW_IMAGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
 
   WarmRouteApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      DefaultRouteSettings:   # API-wide spam brake on top of the per-device limit in the code
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 20
       CorsConfiguration:
         AllowOrigins: ["*"]
         AllowMethods: [GET, POST, OPTIONS]
@@ -93,9 +99,27 @@ Resources:
               Filters:
                 - Pattern: '{"eventName": ["INSERT"], "dynamodb": {"NewImage": {"type": {"S": ["NEED", "OFFER"]}}}}'
 
+  WeatherFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: weather.handler
+      Timeout: 60
+      Description: Cold-night autopilot. Hourly forecast check that re-scores open needs.
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref WarmRouteTable }
+      Events:
+        Hourly:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(1 hour)
+            Description: Check tonight's temperature and raise urgency on cold nights
+
 Outputs:
   ApiUrl:
     Description: Base URL of the WarmRoute API
     Value: !Sub "https://${WarmRouteApi}.execute-api.${AWS::Region}.amazonaws.com"
   TableName:
     Value: !Ref WarmRouteTable
+  WeatherFunctionName:
+    Value: !Ref WeatherFunction

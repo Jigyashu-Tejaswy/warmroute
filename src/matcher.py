@@ -29,26 +29,35 @@ def _subtract(a: dict, b: dict) -> dict:
 
 
 def _fresh(item: dict) -> dict | None:
-    resp = db.table().get_item(Key={"PK": item["PK"], "SK": item["SK"]})
-    found = resp.get("Item")
-    return db.from_ddb(found) if found else None
+    return db.get_item(item)
 
 
-def _pair(need: dict, offer: dict) -> tuple[dict, dict, dict | None]:
-    """Create one match between need and offer. Returns updated (need, offer, match)."""
-    give = _overlap(need["items"], offer["items"])
-    if not give:
-        return need, offer, None
-    km = geo.distance_km(need["lat"], need["lng"], offer["lat"], offer["lng"])
-    reason = parser.explain_match(need, offer, give, km)
-    match = db.put_match(need["city"], offer, need, give, km, reason)
+def _pair(need: dict, offer: dict, tries: int = 3) -> tuple[dict, dict, dict | None]:
+    """Reserve stock from offer for need. Returns updated (need, offer, match).
 
-    need_left = _subtract(need["items"], give)
-    offer_left = _subtract(offer["items"], give)
-    db.update_status(need, "matched" if not need_left else "open", need_left)
-    db.update_status(offer, "matched" if not offer_left else "open", offer_left)
-    need, offer = dict(need, items=need_left), dict(offer, items=offer_left)
-    return need, offer, match
+    The reservation is one all-or-nothing DynamoDB transaction guarded by version numbers.
+    If another matcher changed either side first, we re-read both and try again, so stock
+    can never go below zero and the same blankets are never promised to two families.
+    """
+    for _ in range(tries):
+        if need.get("status") != "open" or offer.get("status") != "open":
+            break
+        give = _overlap(need["items"], offer["items"])
+        if not give:
+            break
+        km = geo.distance_km(need["lat"], need["lng"], offer["lat"], offer["lng"])
+        reason = parser.explain_match(need, offer, give, km)
+        need_left = _subtract(need["items"], give)
+        offer_left = _subtract(offer["items"], give)
+        match = db.commit_match(offer, need, give, km, reason, need_left, offer_left)
+        if match:
+            need = dict(need, items=need_left, status="open" if need_left else "matched", ver=need.get("ver", 0) + 1)
+            offer = dict(offer, items=offer_left, status="open" if offer_left else "matched", ver=offer.get("ver", 0) + 1)
+            return need, offer, match
+        need, offer = _fresh(need) or {}, _fresh(offer) or {}
+        if not need or not offer:
+            break
+    return need, offer, None
 
 
 def match_offer(offer: dict) -> list[dict]:
@@ -58,7 +67,7 @@ def match_offer(offer: dict) -> list[dict]:
     needs = sorted((n for n in needs if n["_km"] <= MAX_KM), key=lambda n: (-n["urgency"], n["_km"]))
     matches = []
     for need in needs:
-        if not offer["items"]:
+        if offer.get("status") != "open" or not offer.get("items"):
             break
         need.pop("_km", None)
         need, offer, m = _pair(need, offer)
@@ -74,7 +83,7 @@ def match_need(need: dict) -> list[dict]:
     offers = sorted((o for o in offers if o["_km"] <= MAX_KM), key=lambda o: o["_km"])
     matches = []
     for offer in offers:
-        if not need["items"]:
+        if need.get("status") != "open" or not need.get("items"):
             break
         offer.pop("_km", None)
         need, offer, m = _pair(need, offer)

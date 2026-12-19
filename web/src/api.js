@@ -19,7 +19,7 @@ const awsApi = {
   parse: (text) => call("POST", "/parse", { text }),
   createNeed: (body) => call("POST", "/needs", { city: CITY, ...body }),
   createOffer: (body) => call("POST", "/offers", { city: CITY, ...body }),
-  deliver: (matchId) => call("POST", `/matches/${matchId}/deliver`, { city: CITY }),
+  deliver: (matchId, extra = {}) => call("POST", `/matches/${matchId}/deliver`, { city: CITY, ...extra }),
   map: () => call("GET", `/map?city=${CITY}`),
 };
 

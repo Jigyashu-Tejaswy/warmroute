@@ -1,0 +1,41 @@
+"""Cold-night autopilot. Runs every hour from an EventBridge schedule.
+
+1. Reads tonight's forecast for each city from Open-Meteo (free, no key).
+2. Saves it as the city's WEATHER record (the web app shows it as the Tonight card).
+3. Re-scores every open need with the night's low temperature, so on a severe night
+   children, elderly and big groups rise to the top of volunteer lists automatically.
+"""
+import json
+import urllib.request
+
+import db
+
+CITIES = {"delhi": (28.61, 77.21)}
+COLD_C = 8  # below this, urgency gets a cold boost
+
+
+def fetch_forecast(lat: float, lng: float) -> dict:
+    url = ("https://api.open-meteo.com/v1/forecast"
+           f"?latitude={lat}&longitude={lng}&current=temperature_2m"
+           "&daily=temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=1")
+    with urllib.request.urlopen(url, timeout=10) as r:
+        d = json.loads(r.read())
+    return {"nowC": round(d["current"]["temperature_2m"], 1), "lowC": round(d["daily"]["temperature_2m_min"][0], 1)}
+
+
+def run_city(city: str, forecast: dict) -> dict:
+    weather = db.put_weather(city, forecast["nowC"], forecast["lowC"], forecast["lowC"] < COLD_C)
+    weather["rescored"] = db.rescore_open_needs(city, forecast["lowC"])
+    return weather
+
+
+def handler(event, context):
+    out = {}
+    for city, (lat, lng) in CITIES.items():
+        try:
+            out[city] = run_city(city, fetch_forecast(lat, lng))
+        except Exception as exc:  # noqa: BLE001 - one city failing must not stop the others
+            print(f"weather update failed for {city}: {exc}")
+            out[city] = {"error": str(exc)}
+    print(json.dumps(out, default=str))
+    return out

@@ -79,7 +79,7 @@ def test_need_offer_match(app):
     assert len(m["matches"]) == 1 and "km" in m["matches"][0]["reason"]
 
     s, d = call(api, "POST", f"/matches/{made[0]['id']}/deliver")
-    assert s == 200 and d["status"] == "delivered"
+    assert s == 200 and d["status"] == "delivered" and d["deliveredItems"] == {"blanket": 6}
     s, m = call(api, "GET", "/map", qs={"city": "delhi"})
     assert m["matchedNeeds"] == [] and m["matches"][0]["status"] == "delivered"
 
@@ -96,3 +96,85 @@ def test_bad_request(app):
     api, _, _ = app
     s, body = call(api, "POST", "/needs", {"city": "delhi"})
     assert s == 400
+
+
+def test_cold_night_rescore(app):
+    api, db, _ = app
+    import weather
+    _, need = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.57, "lng": 77.24,
+                                           "text": "6 log flyover ke neeche, 2 bachche, kambal chahiye"})
+    mild = need["urgency"]
+    out = weather.run_city("delhi", {"nowC": 7.0, "lowC": 3.0})
+    assert out["coldAlert"] is True and out["rescored"] == 1
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert m["weather"]["lowC"] == 3 and m["needs"][0]["urgency"] > mild
+    # new reports on a cold night get the boost straight away
+    _, need2 = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.58, "lng": 77.25,
+                                            "text": "6 log flyover ke neeche, 2 bachche, kambal chahiye"})
+    assert need2["urgency"] == m["needs"][0]["urgency"]
+
+
+def test_urgency_is_explained(app):
+    import db
+    a, _ = db.urgency_breakdown(4, False, False, 5.0)
+    b, why = db.urgency_breakdown(4, True, True, 5.0)
+    assert b > a
+    assert [w["k"] for w in why] == ["people", "children", "elderly", "cold"]
+    assert sum(w["pts"] for w in why) == b
+    later, why2 = db.urgency_breakdown(4, True, True, 5.0, waited_h=3)
+    assert later == b + 6 and why2[-1] == {"k": "waiting", "v": 3, "pts": 6}
+
+
+def test_duplicate_report_is_merged(app):
+    api, db, _ = app
+    s1, a = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 4}, "people": 4})
+    s2, b = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5645, "lng": 77.2342,
+                                         "items": {"blanket": 6}, "people": 6, "hasChildren": True})
+    assert s1 == 201 and s2 == 200 and b["merged"] and b["id"] == a["id"]
+    assert b["reports"] == 2 and b["people"] == 6 and b["items"]["blanket"] == 6 and b["hasChildren"]
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert len(m["needs"]) == 1
+
+
+def test_stock_never_double_allocated(app):
+    """Two matchers read the same offer at the same time; only one may take its blankets."""
+    api, db, matcher = app
+    _, n1 = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 10}, "people": 10})
+    _, n2 = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5700, "lng": 77.2400, "items": {"blanket": 10}, "people": 10})
+    _, o = call(api, "POST", "/offers", {"city": "delhi", "lat": 28.5677, "lng": 77.2433, "items": {"blanket": 10}})
+    get = lambda x, kind: db.get_item({"PK": f"CITY#delhi#GEO#{x['geohash']}", "SK": f"{kind}#{x['id']}"})
+    offer_a, offer_b = get(o, "OFFER"), get(o, "OFFER")          # both read 10 blankets
+    _, _, m1 = matcher._pair(get(n1, "NEED"), offer_a)
+    _, offer_after, m2 = matcher._pair(get(n2, "NEED"), offer_b)  # stale copy: must re-read and find nothing
+    assert m1 and m1["items"] == {"blanket": 10} and m2 is None
+    assert get(o, "OFFER")["status"] == "matched" and get(o, "OFFER")["items"] == {}
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert sum(x["items"]["blanket"] for x in m["matches"]) == 10
+
+
+def test_delivery_records_quantity_once(app):
+    api, db, matcher = app
+    call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 6}, "people": 6})
+    _, o = call(api, "POST", "/offers", {"city": "delhi", "lat": 28.5677, "lng": 77.2433, "items": {"blanket": 6}})
+    made = matcher.handle_item(db.get_item({"PK": f"CITY#delhi#GEO#{o['geohash']}", "SK": f"OFFER#{o['id']}"}))
+    assert made[0]["status"] == "reserved"
+    s, d = call(api, "POST", f"/matches/{made[0]['id']}/deliver", {"items": {"blanket": 5}, "volunteer": "Aman"})
+    assert s == 200 and d["deliveredItems"] == {"blanket": 5} and d["deliveredBy"] == "Aman" and d["deliveredAt"]
+    s, again = call(api, "POST", f"/matches/{made[0]['id']}/deliver", {"items": {"blanket": 6}})
+    assert again["deliveredItems"] == {"blanket": 5}
+
+
+def test_stale_single_report_expires(app):
+    api, db, _ = app
+    _, n = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2}, "people": 2})
+    db.table().update_item(Key={"PK": f"CITY#delhi#GEO#{n['geohash']}", "SK": f"NEED#{n['id']}"},
+                           UpdateExpression="SET createdAt = :t", ExpressionAttributeValues={":t": "2020-01-01T00:00:00Z"})
+    db.rescore_open_needs("delhi", None)
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert m["needs"] == []
+
+
+def test_rate_limit(app):
+    api, db, _ = app
+    assert all(db.allow_report("1.2.3.4") for _ in range(db.RATE_LIMIT))
+    assert not db.allow_report("1.2.3.4") and db.allow_report("5.6.7.8")

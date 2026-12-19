@@ -97,7 +97,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang }) {
       if (pin.label) body.note = pin.label;
       if (!isNeed && name) body.donorName = name;
       const saved = isNeed ? await api.createNeed(body) : await api.createOffer(body);
-      setMsg({ ok: true, text: isNeed ? tr("savedNeed")(saved.urgency) : tr("savedOffer") });
+      setMsg({ ok: true, text: !isNeed ? tr("savedOffer") : saved.merged ? tr("savedMerged")(saved.reports) : tr("savedNeed")(saved.urgency) });
       setText("");
       setPreview(null);
       onSaved();
