@@ -140,13 +140,13 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "de
 
       {!isNeed && (
         <div className="step">
-          <label className="step-title" htmlFor="donor"><span className="num">·</span>{tr("yourName")}</label>
+          <label className="step-title" htmlFor="donor"><span className="num">2</span>{tr("yourName")}</label>
           <input id="donor" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("namePh")} />
         </div>
       )}
 
       <div className="step">
-        <div className="step-title"><span className="num">2</span>{tr("what")}</div>
+        <div className="step-title"><span className="num">{isNeed ? 2 : 3}</span>{tr("what")}</div>
         <div className="textwrap">
           <textarea rows={3} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} placeholder={EXAMPLES[kind]} />
           <button type="button" className={`mic ${listening ? "on" : ""}`} onClick={toggleMic} title={tr("speak")}>

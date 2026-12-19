@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ready, DEMO } from "./api.js";
 import MapView from "./MapView.jsx";
 import ReportForm from "./ReportForm.jsx";
@@ -6,6 +6,7 @@ import RunList from "./RunList.jsx";
 import { t } from "./i18n.js";
 import { CITIES, cityName } from "./cities.js";
 import { Icon } from "./icons.jsx";
+import { fmtItems } from "./demo.js";
 
 const EMPTY = { needs: [], matchedNeeds: [], offers: [], shelters: [], matches: [] };
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
@@ -26,6 +27,27 @@ function useWeather(city) {
   return w;
 }
 
+// Animate a number from its last value to the new one.
+function CountUp({ value }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current, diff = value - start;
+    if (!diff) return;
+    const t0 = performance.now(), dur = 700;
+    let raf;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      setShown(Math.round(start + diff * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(step);
+      else from.current = value;
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); from.current = value; };
+  }, [value]);
+  return <>{shown}</>;
+}
+
 export default function App() {
   const [data, setData] = useState(EMPTY);
   const [tab, setTab] = useState("need");
@@ -41,10 +63,29 @@ export default function App() {
   const [city, setCity] = useState(() => (CITIES[localStorage.getItem("wr-city")] ? localStorage.getItem("wr-city") : "delhi"));
   const weather = useWeather(city);
   const tr = (k) => t(lang, k);
+  const [toasts, setToasts] = useState([]);
+  const [fresh, setFresh] = useState({});
+  const seen = useRef(null);
 
   const refresh = useCallback(async () => {
     try {
-      setData(await api.map(city));
+      const d = await api.map(city);
+      // New matches since the last load: announce them and let the map draw their route.
+      const ids = new Set(d.matches.map((m) => m.id));
+      if (seen.current) {
+        const added = d.matches.filter((m) => !seen.current.has(m.id));
+        if (added.length) {
+          const now = Date.now();
+          setToasts((ts) => [...ts, ...added.map((m) => ({ id: m.id, m, at: now }))].slice(-3));
+          setFresh((f) => ({ ...f, ...Object.fromEntries(added.map((m) => [m.id, now])) }));
+          added.forEach((m) => setTimeout(() => {
+            setToasts((ts) => ts.filter((x) => x.id !== m.id));
+            setFresh((f) => { const c = { ...f }; delete c[m.id]; return c; });
+          }, 9000));
+        }
+      }
+      seen.current = ids;
+      setData(d);
       setError("");
     } catch (e) {
       setError(`Could not load the map: ${e.message}`);
@@ -53,6 +94,8 @@ export default function App() {
 
   useEffect(() => {
     setData(EMPTY);
+    seen.current = null;
+    setToasts([]);
     setPin(null);
     setSelectedRun(null);
     localStorage.setItem("wr-city", city);
@@ -88,9 +131,10 @@ export default function App() {
           <span className="logo"><Icon name="snowflake" size={22} className="flake" /> WarmRoute</span>
           <span className="tag">{tr("tagline")}</span>
         </div>
+        <span className="live" title={tr("liveHint")}><i /> {tr("live")}</span>
         <div className="stats">
           {stats.map((s) => (
-            <div key={s.k} className="stat"><b>{s.v}</b><span>{tr(s.k)}</span></div>
+            <div key={s.k} className="stat"><b><CountUp value={s.v} /></b><span>{tr(s.k)}</span></div>
           ))}
         </div>
         <select className="cityset" value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
@@ -152,13 +196,21 @@ export default function App() {
           {tab === "runs" ? (
             <RunList lang={lang} matches={data.matches} needs={[...data.needs, ...data.matchedNeeds]} selected={selectedRun} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onSelect={selectRun} />
           ) : (
-            <ReportForm key={tab + city} city={city} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); }} />
+            <ReportForm key={tab + city} city={city} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); [1500, 3500, 7000].forEach((ms) => setTimeout(refresh, ms)); }} />
           )}
         </aside>
 
         <section className="mapwrap">
           <MapView key={city} city={city} data={data} pin={pin} onPick={(p) => placePin(p)} focus={focus} lang={lang}
-                   mode={tab} selectedRun={selectedRun} onSelectRun={selectRun} />
+                   mode={tab} selectedRun={selectedRun} onSelectRun={selectRun} fresh={fresh} />
+          <div className="toasts">
+            {toasts.map(({ id, m }) => (
+              <button key={id} className="toast" onClick={() => { setTab("runs"); selectRun(m); }}>
+                <Icon name="check" size={16} />
+                <span><b>{tr("matched")}</b> {fmtItems(m.items)} → {m.drop.note || tr("pinned")} · {m.distanceKm} km</span>
+              </button>
+            ))}
+          </div>
           <div className="legend">
             {tab === "need" && <>
               <span><i className="lg need" /> {tr("lNeed")}</span>

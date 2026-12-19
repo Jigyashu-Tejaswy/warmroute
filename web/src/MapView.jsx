@@ -141,7 +141,7 @@ function runsAt(runs, m, end, onlyId) {
 }
 
 // One map, three lenses: the active tab decides what stands out and what fades.
-export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi" }) {
+export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi", fresh = {} }) {
   const tr = (k) => t(lang, k);
   const isNeed = mode === "need", isOffer = mode === "offer", isRuns = mode === "runs";
   const openRuns = data.matches.filter((m) => m.status !== "delivered");
@@ -237,6 +237,12 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
           </Marker>,
         ];
       })}
+
+      {/* Just-matched runs draw themselves on every tab for a few seconds. */}
+      {!isRuns && data.matches.filter((m) => fresh[m.id]).map((m) => (
+        <Polyline key={`f-${m.id}`} positions={[[m.pickup.lat, m.pickup.lng], [m.drop.lat, m.drop.lng]]}
+                  pathOptions={{ color: "#f59e0b", weight: 5, opacity: 0.95, className: "draw" }} />
+      ))}
 
       {/* Give-help lens: a soft glow where people are waiting, and the donor's 8 km reach. */}
       {isOffer && data.needs.map((n) => (
