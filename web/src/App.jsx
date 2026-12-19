@@ -5,6 +5,7 @@ import ReportForm from "./ReportForm.jsx";
 import RunList from "./RunList.jsx";
 import { t } from "./i18n.js";
 import { CITIES, cityName } from "./cities.js";
+import { Icon } from "./icons.jsx";
 
 const EMPTY = { needs: [], matchedNeeds: [], offers: [], shelters: [], matches: [] };
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
@@ -84,7 +85,7 @@ export default function App() {
     <div className={`app lang-${lang}`}>
       <header className="top">
         <div className="brand">
-          <span className="logo"><span className="flake">❄</span> WarmRoute</span>
+          <span className="logo"><Icon name="snowflake" size={22} className="flake" /> WarmRoute</span>
           <span className="tag">{tr("tagline")}</span>
         </div>
         <div className="stats">
@@ -93,7 +94,7 @@ export default function App() {
           ))}
         </div>
         <select className="cityset" value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
-          {Object.keys(CITIES).map((k) => <option key={k} value={k}>📍 {cityName(k, lang)}</option>)}
+          {Object.keys(CITIES).map((k) => <option key={k} value={k}>{cityName(k, lang)}</option>)}
         </select>
         <div className="langs" role="group" aria-label="Language">
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
@@ -104,10 +105,10 @@ export default function App() {
       {DEMO && <div className="demo">{tr("demo")}</div>}
       {error && <div className="error">{error}</div>}
       {city === "delhi" && [...data.needs, ...data.offers, ...data.matches].some((x) => x.sample) &&
-        <div className="demo">🧪 {tr("sampleBanner")}</div>}
+        <div className="demo"><Icon name="info" size={14} /> {tr("sampleBanner")}</div>}
       {city !== "delhi" && !data.needs.length && !data.offers.length && !data.matches.length &&
         <div className="demo">{tr("emptyCity")(cityName(city, lang))}</div>}
-      {cold && <div className="coldbar">🥶 {tr("coldBanner")(w ? w.low : "")}</div>}
+      {cold && <div className="coldbar"><Icon name="thermo" size={16} /> {tr("coldBanner")(w ? w.low : "")}</div>}
 
       <main className="body">
         <aside className="panel">
@@ -119,22 +120,32 @@ export default function App() {
             <div className="tonight-text">
               <b>{tr("tonightIn")(cityName(city, lang))}</b>
               <span>{cold ? tr("coldAlert") : tr("chilly")}</span>
-              {w && w.auto && <span className="auto">⚙️ {tr("autopilot")}</span>}
-              <span className="tonight-nums">🧍 {waiting} {tr("waiting")} · 🛏️ {bedsFree} {tr("bedsEst")}</span>
+              {w && w.auto && <span className="auto"><Icon name="auto" size={12} /> {tr("autopilot")}</span>}
+              <span className="tonight-nums"><Icon name="users" size={13} /> {waiting} {tr("waiting")} · <Icon name="bed" size={13} /> {bedsFree} {tr("bedsEst")}</span>
             </div>
           </div>
 
           <div className="sosbar">
-            🚨 <span>{tr("sos")}</span>
-            <a href="tel:112" className="call">📞 112</a>
-            {city === "delhi" && <a href="tel:14461" className="call alt" title={tr("rescue")}>🏠 14461</a>}
+            <div className="sos-head"><Icon name="alert" size={15} /> {tr("sos")}</div>
+            <div className="sos-line">
+              <a href="tel:112" className="call"><Icon name="phone" size={13} /> 112</a>
+              <span className="sos-label">{tr("n112")}</span>
+              <a className="src" href="https://112.gov.in/" target="_blank" rel="noreferrer" title="112.gov.in"><Icon name="external" size={12} /></a>
+            </div>
+            {city === "delhi" && (
+              <div className="sos-line">
+                <a href="tel:14461" className="call alt"><Icon name="phone" size={13} /> 14461</a>
+                <span className="sos-label">{tr("n14461")}</span>
+                <a className="src" href="https://delhishelterboard.in/" target="_blank" rel="noreferrer" title="delhishelterboard.in"><Icon name="external" size={12} /></a>
+              </div>
+            )}
           </div>
 
           <nav className="tabs">
-            <button className={tab === "need" ? "on" : ""} onClick={() => { setTab("need"); setSelectedRun(null); }}>🆘 {tr("tabNeed")}</button>
-            <button className={tab === "offer" ? "on" : ""} onClick={() => { setTab("offer"); setSelectedRun(null); }}>🎁 {tr("tabOffer")}</button>
+            <button className={tab === "need" ? "on" : ""} onClick={() => { setTab("need"); setSelectedRun(null); }}><Icon name="report" /> {tr("tabNeed")}</button>
+            <button className={tab === "offer" ? "on" : ""} onClick={() => { setTab("offer"); setSelectedRun(null); }}><Icon name="package" /> {tr("tabOffer")}</button>
             <button className={tab === "runs" ? "on" : ""} onClick={() => setTab("runs")}>
-              🚚 {tr("tabRuns")} {openRuns > 0 && <span className="count">{openRuns}</span>}
+              <Icon name="truck" /> {tr("tabRuns")} {openRuns > 0 && <span className="count">{openRuns}</span>}
             </button>
           </nav>
 
@@ -150,19 +161,19 @@ export default function App() {
                    mode={tab} selectedRun={selectedRun} onSelectRun={selectRun} />
           <div className="legend">
             {tab === "need" && <>
-              <span>🆘 {tr("lNeed")}</span>
-              <span>🏠 {tr("lShelter")}</span>
+              <span><i className="lg need" /> {tr("lNeed")}</span>
+              <span><i className="lg shelter" /> {tr("lShelter")}</span>
               <span><i className="line blue" /> {tr("lNearest")}</span>
-              <span className="faint">🎁 {tr("lOffer")}</span>
+              <span className="faint"><i className="lg offer" /> {tr("lOffer")}</span>
             </>}
             {tab === "offer" && <>
               <span><i className="glow" /> {tr("lGlow")}</span>
               <span><i className="ring" /> {tr("lReach")}</span>
-              <span>🎁 {tr("lOffer")}</span>
+              <span><i className="lg offer" /> {tr("lOffer")}</span>
             </>}
             {tab === "runs" && <>
-              <span>🎁 {tr("pickup")}</span>
-              <span>🆘 {tr("drop")}</span>
+              <span><i className="lg offer" /> {tr("pickup")}</span>
+              <span><i className="lg lg-run" /> {tr("drop")}</span>
               <span><i className="line" /> {tr("lRun")}</span>
               <span><i className="line green" /> {tr("delivered")}</span>
             </>}

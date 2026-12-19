@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { fmtItems } from "./demo.js";
 import { t } from "./i18n.js";
+import { Icon } from "./icons.jsx";
 
 const fmt = (items) => fmtItems(items) || "-";
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
@@ -30,7 +31,7 @@ function DeliverForm({ m, lang, onDone, onCancel }) {
       <input className="vname" placeholder={tr("yourNameOpt")} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
       <div className="row">
         <button onClick={(e) => { e.stopPropagation(); onCancel(); }}>{tr("cancel")}</button>
-        <button className="primary" disabled={busy} onClick={save}>✅ {tr("confirm")}</button>
+        <button className="primary" disabled={busy} onClick={save}><Icon name="check" /> {tr("confirm")}</button>
       </div>
     </div>
   );
@@ -80,9 +81,9 @@ export default function RunList({ matches, onDeliver, onSelect, selected, lang, 
             <b><span className="runno">{i + 1}</span> {fmt(m.items)}</b>
             <span className="km">{m.distanceKm} km</span>
           </div>
-          <div className="small">🔒 {tr("reserved")}{m.sample && <span className="sampletag">{tr("sample")}</span>}</div>
-          <div className="leg"><span className="from">🎁 {tr("pickup")}</span> <b>{m.pickup.donorName || tr("donor")}</b></div>
-          <div className="leg"><span className="to">🆘 {tr("drop")}</span> <b>{m.drop.note || tr("pinned")}</b></div>
+          <div className="small"><Icon name="lock" size={12} /> {tr("reserved")}{m.sample && <span className="sampletag">{tr("sample")}</span>}</div>
+          <div className="leg"><span className="from"><Icon name="package" size={13} /> {tr("pickup")}</span> <b>{m.pickup.donorName || tr("donor")}</b></div>
+          <div className="leg"><span className="to"><Icon name="users" size={13} /> {tr("drop")}</span> <b>{m.drop.note || tr("pinned")}</b></div>
           <div className="reason">{m.reason}</div>
           {open_ === m.id ? (
             <DeliverForm m={m} lang={lang} onCancel={() => setOpen(null)}
@@ -91,23 +92,24 @@ export default function RunList({ matches, onDeliver, onSelect, selected, lang, 
             <div className="row">
               <a className="btn-route" target="_blank" rel="noreferrer"
                  href={mapsUrl(m)} onClick={(e) => e.stopPropagation()}>
-                🗺️ {tr("route")}
+                <Icon name="nav" /> {tr("route")}
               </a>
-              <a className="btn-wa" target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={tr("share")}
-                 href={`https://wa.me/?text=${encodeURIComponent(tr("shareText")(fmt(m.items), m.pickup.donorName || tr("donor"), m.drop.note || tr("pinned"), mapsUrl(m)))}`}>
-                💬
-              </a>
-              <button className="primary" onClick={(e) => { e.stopPropagation(); setOpen(m.id); }}>✅ {tr("markDelivered")}</button>
+
+              <button className="primary" onClick={(e) => { e.stopPropagation(); setOpen(m.id); }}><Icon name="check" /> {tr("markDelivered")}</button>
             </div>
           )}
+          <a className="wa-link" target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+             href={`https://wa.me/?text=${encodeURIComponent(tr("shareText")(fmt(m.items), m.pickup.donorName || tr("donor"), m.drop.note || tr("pinned"), mapsUrl(m)))}`}>
+            <Icon name="share" size={13} /> {tr("share")}
+          </a>
         </div>
       ))}
       {done.length > 0 && <h3>{tr("delivered")} ({done.length})</h3>}
       {done.map((m) => (
         <div key={m.id} className="run done">
-          <div>✅ <b>{fmt(m.deliveredItems || m.items)}</b> <span className="small">→ {m.drop.note || tr("pinned")}</span></div>
+          <div><Icon name="check" size={14} className="ok" /> <b>{fmt(m.deliveredItems || m.items)}</b> <span className="small">→ {m.drop.note || tr("pinned")}</span></div>
           {m.deliveredAt && (
-            <span className="small">🕒 {tr("at")} {clock(m.deliveredAt)}{m.deliveredBy ? ` · ${tr("by")} ${m.deliveredBy}` : ""}</span>
+            <span className="small"><Icon name="clock" size={12} /> {tr("at")} {clock(m.deliveredAt)}{m.deliveredBy ? ` · ${tr("by")} ${m.deliveredBy}` : ""}</span>
           )}
         </div>
       ))}

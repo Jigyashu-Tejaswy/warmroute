@@ -4,6 +4,7 @@ import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useM
 import { fmtItems, km } from "./demo.js";
 import { level, t } from "./i18n.js";
 import { CITIES, inCity } from "./cities.js";
+import { svg } from "./icons.jsx";
 
 const fmt = (items) => fmtItems(items) || "-";
 
@@ -15,27 +16,27 @@ function urgencyColor(u) {
   return "#fbc02d";
 }
 
-// Round badge with an emoji; size and colour carry meaning.
-function badge(emoji, bg, size, extra = "", label = "") {
+// Round badge with a line icon; size and colour carry meaning.
+function badge(icon, bg, size, extra = "", label = "") {
   return L.divIcon({
     className: "wr-icon",
-    html: `<div class="wr-badge ${extra}" style="--bg:${bg};--sz:${size}px"><span>${emoji}</span>${label ? `<em>${label}</em>` : ""}</div>`,
+    html: `<div class="wr-badge ${extra}" style="--bg:${bg};--sz:${size}px">${svg(icon, Math.round(size * 0.5), 2.4)}${label ? `<em>${label}</em>` : ""}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
   });
 }
 
-const shelterIcon = badge("🏠", "#1976d2", 30);
-const offerIcon = badge("🎁", "#2e7d32", 32);
-const helpIcon = badge("✓", "#66bb6a", 24, "muted");
-const doneIcon = badge("✓", "#2e7d32", 24, "muted");
-const pinIcon = L.divIcon({ className: "wr-icon", html: '<div class="wr-pin">📍</div>', iconSize: [36, 36], iconAnchor: [18, 34] });
+const shelterIcon = badge("home", "#1565c0", 30);
+const offerIcon = badge("package", "#2e7d32", 30);
+const helpIcon = badge("check", "#66bb6a", 24, "muted");
+const doneIcon = badge("check", "#2e7d32", 24, "muted");
+const pinIcon = L.divIcon({ className: "wr-icon", html: `<div class="wr-pin">${svg("pin", 34, 2)}</div>`, iconSize: [36, 36], iconAnchor: [18, 34] });
 
 function needIcon(n) {
   const u = n.urgency || 0;
   const size = 30 + Math.round(Math.min(u, 100) / 6);
-  return badge("🆘", urgencyColor(u), size, u >= 45 ? "pulse" : "", n.people > 1 ? String(n.people) : "");
+  return badge("users", urgencyColor(u), size, u >= 45 ? "pulse" : "", n.people > 1 ? String(n.people) : "");
 }
 
 function Picker({ onPick }) {
@@ -65,7 +66,7 @@ const CLUSTER_BELOW = 14; // zoom level at which every marker is shown on its ow
 const CELL_PX = 56;
 
 // Simple screen-grid clustering: points that would overlap on screen become one bubble with a count.
-function Clustered({ items, render, color, emoji, weight = () => 1, faded = false }) {
+function Clustered({ items, render, color, icon, weight = () => 1, faded = false }) {
   const [zoom, map] = useZoom();
   const groups = useMemo(() => {
     if (zoom >= CLUSTER_BELOW) return items.map((i) => [i]);
@@ -85,7 +86,7 @@ function Clustered({ items, render, color, emoji, weight = () => 1, faded = fals
     const total = g.reduce((a, x) => a + weight(x), 0);
     const size = 34 + Math.min(16, g.length * 2);
     return (
-      <Marker key={`c-${g[0].id}`} position={[lat, lng]} icon={badge(emoji, color(g), size, "cluster", String(total))}
+      <Marker key={`c-${g[0].id}`} position={[lat, lng]} icon={badge(icon, color(g), size, "cluster", String(total))}
               opacity={faded ? 0.35 : 1}
               eventHandlers={{ click: () => map.flyToBounds(L.latLngBounds(g.map((x) => [x.lat, x.lng])).pad(0.4), { maxZoom: 15 }) }} />
     );
@@ -120,12 +121,12 @@ function nearestShelter(pin, shelters) {
   return best;
 }
 
-// Pill marker for numbered run stops, e.g. "🎁 1,2" when one donor serves two runs.
-const runIcon = (text, bg) => {
-  const w = 26 + text.length * 7;
+// Pill marker for numbered run stops, e.g. [box] 1,2 when one donor serves two runs.
+const runIcon = (icon, text, bg) => {
+  const w = 40 + text.length * 7;
   return L.divIcon({
     className: "wr-icon",
-    html: `<div class="wr-pill" style="--bg:${bg}">${text}</div>`,
+    html: `<div class="wr-pill" style="--bg:${bg}">${svg(icon, 13, 2.4)}<span>${text}</span></div>`,
     iconSize: [w, 26], iconAnchor: [w / 2, 13],
   });
 };
@@ -156,11 +157,11 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         <b>{s.name}</b><br />
         {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
         {tr("stock")}: {fmt(s.stock)}<br />
-        <span className="fresh">🕒 {tr("updated")(hoursAgo(s.updatedAt))}</span><br />
+        <span className="fresh">{tr("updated")(hoursAgo(s.updatedAt))}</span><br />
         {s.bedsConfirmed && hoursAgo(s.updatedAt) < 24
-          ? <span className="fresh">✔️ {tr("bedsConfirmed")}</span>
-          : <span className="warn">⚠️ {tr("bedsUnconfirmed")}</span>}
-        {s.phone && <><br />📞 <a href={`tel:${s.phone}`}>{s.phone}</a></>}
+          ? <span className="fresh">{tr("bedsConfirmed")}</span>
+          : <span className="warn">{tr("bedsUnconfirmed")}</span>}
+        {s.phone && <><br />{tr("phone")}: <a href={`tel:${s.phone}`}>{s.phone}</a></>}
       </Popup>
     </Marker>
   );
@@ -184,7 +185,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
             {n.urgencyWhy.map((w) => <span key={w.k} title={`+${w.pts}`}>{tr("why")[w.k] ? tr("why")[w.k](w.v) : w.k}</span>)}
           </div>
         )}
-        {n.reports > 1 && <div className="fresh">👥 {tr("reports")(n.reports)}</div>}
+        {n.reports > 1 && <div className="fresh">{tr("reports")(n.reports)}</div>}
         {fmt(n.items)}<br />
         <i>{n.rawText || n.note}</i>
       </Popup>
@@ -223,14 +224,14 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
           </Polyline>,
           firstAt(openRuns, m, "pickup") === i && (
             <Marker key={`p-${m.id}`} position={[m.pickup.lat, m.pickup.lng]}
-                    icon={runIcon(`🎁 ${runsAt(openRuns, m, "pickup")}`, "#2e7d32")}
+                    icon={runIcon("package", runsAt(openRuns, m, "pickup"), "#2e7d32")}
                     opacity={dim && !runsAt(openRuns, m, "pickup", selectedRun) ? 0.3 : 1}
                     eventHandlers={{ click: () => onSelectRun && onSelectRun(m) }}>
               <Tooltip>{tr("pickup")}: {m.pickup.donorName || tr("donor")}</Tooltip>
             </Marker>
           ),
           firstAt(openRuns, m, "drop") === i &&
-          <Marker key={`d-${m.id}`} position={[m.drop.lat, m.drop.lng]} icon={runIcon(`🆘 ${runsAt(openRuns, m, "drop")}`, "#7b1fa2")}
+          <Marker key={`d-${m.id}`} position={[m.drop.lat, m.drop.lng]} icon={runIcon("users", runsAt(openRuns, m, "drop"), "#7b1fa2")}
                   opacity={dim ? 0.3 : 1} zIndexOffset={sel ? 1000 : 0} eventHandlers={{ click: () => onSelectRun && onSelectRun(m) }}>
             <Tooltip>{tr("drop")}: {m.drop.note || tr("pinned")}</Tooltip>
           </Marker>,
@@ -254,16 +255,16 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         <Polyline positions={[[pin.lat, pin.lng], [near.s.lat, near.s.lng]]}
                   pathOptions={{ color: "#1976d2", weight: 3, dashArray: "4 8" }}>
           <Tooltip permanent direction="center" className="neartip">
-            🏠 {tr("nearest")(near.s.name, near.d.toFixed(1), near.s.bedsFree)}
+            {tr("nearest")(near.s.name, near.d.toFixed(1), near.s.bedsFree)}
           </Tooltip>
         </Polyline>
       )}
 
       {!isRuns && (
-        <Clustered items={data.shelters} render={shelterMarker} emoji="🏠" color={() => "#1976d2"}
+        <Clustered items={data.shelters} render={shelterMarker} icon="home" color={() => "#1565c0"}
                    faded={isOffer} />
       )}
-      {!isRuns && isOffer && <Clustered items={data.offers} render={offerMarker} emoji="🎁" color={() => "#2e7d32"} />}
+      {!isRuns && isOffer && <Clustered items={data.offers} render={offerMarker} icon="package" color={() => "#2e7d32"} />}
       {isNeed && data.offers.map(offerMarker)}
       {isNeed && data.matchedNeeds.map((n) => (
         <Marker key={n.id} position={[n.lat, n.lng]} icon={n.status === "delivered" ? doneIcon : helpIcon} opacity={0.6}>
@@ -271,7 +272,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         </Marker>
       ))}
       {!isRuns && (
-        <Clustered items={data.needs} render={needMarker} emoji="🆘" color={maxUrg} weight={(n) => n.people || 1} />
+        <Clustered items={data.needs} render={needMarker} icon="users" color={maxUrg} weight={(n) => n.people || 1} />
       )}
 
       {pin && <Marker position={[pin.lat, pin.lng]} icon={pinIcon} zIndexOffset={2000} />}

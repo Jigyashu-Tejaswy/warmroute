@@ -8,6 +8,7 @@ const EXAMPLES = {
 };
 
 import { CITIES } from "./cities.js";
+import { Icon } from "./icons.jsx";
 
 // Place search is limited to the selected city's area.
 const viewbox = (city) => {
@@ -119,10 +120,10 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "de
 
       <div className="step">
         <div className="step-title"><span className="num">1</span>{tr("where")}</div>
-        <button type="button" className="big-btn" onClick={useMyLocation}>📍 {tr("useLocation")}</button>
+        <button type="button" className="big-btn" onClick={useMyLocation}><Icon name="pin" /> {tr("useLocation")}</button>
         <div className="searchrow">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("searchPlace")} onKeyDown={(e) => e.key === "Enter" && search(e)} />
-          <button type="button" onClick={search} aria-label="Search">🔎</button>
+          <button type="button" onClick={search} aria-label="Search"><Icon name="search" /></button>
         </div>
         {results.length > 0 && (
           <ul className="results">
@@ -132,7 +133,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "de
           </ul>
         )}
         <div className={pin ? "loc ok" : "loc todo"}>
-          {pin ? `✅ ${tr("pinSet")}${pin.label ? `: ${pin.label}` : ""}` : `👆 ${tr("orTap")}`}
+          {pin ? <><Icon name="check" size={14} /> {tr("pinSet")}{pin.label ? `: ${pin.label}` : ""}</> : tr("orTap")}
         </div>
         {locMsg && <div className="small">{locMsg}</div>}
       </div>
@@ -149,7 +150,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "de
         <div className="textwrap">
           <textarea rows={3} value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} placeholder={EXAMPLES[kind]} />
           <button type="button" className={`mic ${listening ? "on" : ""}`} onClick={toggleMic} title={tr("speak")}>
-            {listening ? "⏺" : "🎤"}
+            {listening ? <Icon name="stop" size={18} /> : <Icon name="mic" size={18} />}
           </button>
         </div>
         {listening && <div className="small listening">{tr("listening")}</div>}
@@ -173,7 +174,7 @@ export default function ReportForm({ kind, pin, onPin, onSaved, lang, city = "de
       )}
 
       <button type="submit" className={`primary submit ${isNeed ? "need" : "offer"}`} disabled={busy}>
-        {isNeed ? `🆘 ${tr("reportBtn")}` : `🎁 ${tr("offerBtn")}`}
+        {isNeed ? <><Icon name="report" size={18} /> {tr("reportBtn")}</> : <><Icon name="package" size={18} /> {tr("offerBtn")}</>}
       </button>
 
       {msg && <div className={msg.ok ? "msg" : "msg bad"}>{msg.text}</div>}

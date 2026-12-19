@@ -113,7 +113,8 @@ button.link { border: 0; background: none; padding: 0; color: var(--blue); font-
 .wr-badge em { position: absolute; top: -8px; right: -10px; background: #0d2238; color: #fff; font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; border: 2px solid #fff; }
 .wr-badge.muted { border-width: 2px; font-size: 12px; }
 .wr-badge.pulse::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--bg); animation: ring 1.6s infinite; }
-.wr-pin { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.35)); }
+.wr-pin { color: #c62828; line-height: 0; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.35)); }
+.wr-pin svg { fill: #ef5350; }
 @keyframes ring { from { transform: scale(0.85); opacity: 0.9; } to { transform: scale(1.5); opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.7; } }
 
@@ -168,12 +169,33 @@ button.link { border: 0; background: none; padding: 0; color: var(--blue); font-
 .why i { font-size: 11.5px; color: var(--muted); align-self: center; }
 
 /* safety strip, sample tag, WhatsApp, impact */
-.sosbar { margin: 8px 14px 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff1f0; border: 1px solid #f5c2c0; color: #8e1b12; border-radius: 12px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; }
-.sosbar span { flex: 1 1 160px; }
-.sosbar .call { background: #d32f2f; color: #fff; text-decoration: none; border-radius: 999px; padding: 5px 11px; font-weight: 800; white-space: nowrap; }
-.sosbar .call.alt { background: #1976d2; }
 .sampletag { margin-left: 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; background: #eceff1; color: #546e7a; border-radius: 6px; padding: 1px 6px; vertical-align: middle; }
 .btn-wa { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; align-self: stretch; border-radius: 10px; background: #25d366; color: #fff; text-decoration: none; font-size: 18px; }
 .impact { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: #eef8ee; border: 1px solid #cfe9cf; border-radius: 12px; padding: 10px 12px; font-size: 12.5px; color: #1b5e20; }
 .impact b { width: 100%; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11.5px; }
 .impact .big { font-size: 20px; font-weight: 800; margin-right: 3px; }
+
+/* icons */
+.ico { display: inline-flex; vertical-align: -0.18em; line-height: 0; }
+.logo { display: inline-flex; align-items: center; gap: 6px; }
+.flake { color: #8fd3ff; }
+.tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.wr-badge svg { color: #fff; }
+.wr-pill { gap: 4px; }
+.ico.ok { color: #2e7d32; }
+/* legend swatches */
+.lg { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+.lg.need { background: linear-gradient(90deg, #d32f2f 33%, #f57c00 33% 66%, #fbc02d 66%); }
+.lg.shelter { background: #1565c0; } .lg.offer { background: #2e7d32; } .lg.lg-run { background: #7b1fa2; }
+/* emergency block */
+.sosbar { margin: 8px 14px 0; background: #fff5f4; border: 1px solid #f2c4c1; border-radius: 12px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #5f1a14; }
+.sos-head { font-weight: 700; color: #b71c1c; display: flex; align-items: center; gap: 6px; }
+.sos-line { display: flex; align-items: center; gap: 8px; }
+.sos-label { flex: 1; color: #4a3a38; }
+.sosbar .call { display: inline-flex; align-items: center; gap: 4px; min-width: 74px; justify-content: center; background: #c62828; color: #fff; text-decoration: none; border-radius: 8px; padding: 5px 9px; font-weight: 800; white-space: nowrap; }
+.sosbar .call.alt { background: #1565c0; }
+.sosbar .src { color: #8d6e63; }
+.btn-wa { padding: 0 10px; gap: 5px; font-size: 13px; font-weight: 700; }
+.demo, .coldbar { display: flex; align-items: center; gap: 6px; }
+.wa-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: #128c4a; text-decoration: none; }
+.wa-link:hover { text-decoration: underline; }
