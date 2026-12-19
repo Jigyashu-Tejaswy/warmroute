@@ -2,6 +2,8 @@
 
 Usage:  python scripts/seed.py https://<api-id>.execute-api.us-east-1.amazonaws.com
 Shelters first, then needs, then offers (so the matcher has needs to give to).
+Needs and offers are marked "sample" so the app labels them as demo data.
+Shelter names are real (bed counts are illustrative and shown as unconfirmed).
 Moolchand flyover (Shabnam's report) and the Hauz Khas RWA offer are left out on purpose:
 type them live in the demo video so judges see a match happen.
 """
@@ -53,11 +55,11 @@ def main():
     for s in SHELTERS:
         print("shelter", post(base, "/shelters", s)["name"])
     for n in NEEDS:
-        r = post(base, "/needs", n)
+        r = post(base, "/needs", {**n, "sample": True})
         print("need   ", r["items"], "urgency", r["urgency"])
     time.sleep(2)
     for o in OFFERS:
-        r = post(base, "/offers", o)
+        r = post(base, "/offers", {**o, "sample": True})
         print("offer  ", r["items"], r.get("donorName", ""))
     time.sleep(5)
     with urllib.request.urlopen(base.rstrip("/") + "/matches?city=delhi", timeout=30) as r:

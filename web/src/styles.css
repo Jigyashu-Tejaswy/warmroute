@@ -166,3 +166,14 @@ button.link { border: 0; background: none; padding: 0; color: var(--blue); font-
 .lvl { display: inline-block; margin: 3px 0; padding: 2px 9px; border-radius: 999px; font-weight: 800; font-size: 12px; color: #fff; }
 .lvl-critical { background: #d32f2f; } .lvl-high { background: #f57c00; } .lvl-moderate { background: #fbc02d; color: #3e2c00; }
 .why i { font-size: 11.5px; color: var(--muted); align-self: center; }
+
+/* safety strip, sample tag, WhatsApp, impact */
+.sosbar { margin: 8px 14px 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff1f0; border: 1px solid #f5c2c0; color: #8e1b12; border-radius: 12px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; }
+.sosbar span { flex: 1 1 160px; }
+.sosbar .call { background: #d32f2f; color: #fff; text-decoration: none; border-radius: 999px; padding: 5px 11px; font-weight: 800; white-space: nowrap; }
+.sosbar .call.alt { background: #1976d2; }
+.sampletag { margin-left: 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; background: #eceff1; color: #546e7a; border-radius: 6px; padding: 1px 6px; vertical-align: middle; }
+.btn-wa { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; align-self: stretch; border-radius: 10px; background: #25d366; color: #fff; text-decoration: none; font-size: 18px; }
+.impact { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: #eef8ee; border: 1px solid #cfe9cf; border-radius: 12px; padding: 10px 12px; font-size: 12.5px; color: #1b5e20; }
+.impact b { width: 100%; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11.5px; }
+.impact .big { font-size: 20px; font-weight: 800; margin-right: 3px; }

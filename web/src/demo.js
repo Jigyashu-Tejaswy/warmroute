@@ -116,7 +116,7 @@ function pair(need, offer) {
     id: id(), offerId: offer.id, needId: need.id, items: give, distanceKm: Math.round(d * 100) / 100,
     pickup: { lat: offer.lat, lng: offer.lng, donorName: offer.donorName || "" },
     drop: { lat: need.lat, lng: need.lng, note: need.note || "" },
-    reason, status: "reserved", createdAt: now(),
+    reason, status: "reserved", createdAt: now(), sample: !!(need.sample || offer.sample),
   };
   store.matches.unshift(match);
   need.items = subtract(need.items, give);
@@ -169,7 +169,7 @@ export const demoApi = {
       id: id(), type: "NEED", city: d.city || "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, people: d.people || 1,
       hasChildren: !!d.hasChildren, hasElderly: !!d.hasElderly, note: d.note || "", rawText: d.rawText || "",
       urgency: urgency(d.people || 1, d.hasChildren, d.hasElderly), urgencyWhy: urgencyWhy(d.people || 1, d.hasChildren, d.hasElderly),
-      reports: 1, status: "open", createdAt: now(),
+      reports: 1, status: "open", createdAt: now(), sample: !!d.sample,
     };
     store.needs.push(need);
     matchNeed(need);
@@ -179,7 +179,7 @@ export const demoApi = {
     const d = withParsed(body);
     const offer = {
       id: id(), type: "OFFER", city: d.city || "delhi", lat: d.lat, lng: d.lng, items: d.items || {}, donorName: d.donorName || "",
-      availableUntil: d.availableUntil || "", note: d.note || "", status: "open", createdAt: now(),
+      availableUntil: d.availableUntil || "", note: d.note || "", status: "open", createdAt: now(), sample: !!d.sample,
     };
     store.offers.push(offer);
     matchOffer(offer);
@@ -242,6 +242,6 @@ const OFFERS = [
 export async function seedDemo() {
   if (store.shelters.length) return;
   for (const s of SHELTERS) await demoApi.createShelter(s);
-  for (const n of NEEDS) await demoApi.createNeed(n);
-  for (const o of OFFERS) await demoApi.createOffer(o);
+  for (const n of NEEDS) await demoApi.createNeed({ ...n, sample: true });
+  for (const o of OFFERS) await demoApi.createOffer({ ...o, sample: true });
 }

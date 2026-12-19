@@ -167,7 +167,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
   const offerMarker = (o) => (
     <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon} opacity={isNeed ? 0.4 : 1}>
       <Popup>
-        <b>{tr("offerPop")} {o.donorName || tr("donor")}</b><br />
+        <b>{tr("offerPop")} {o.donorName || tr("donor")}</b>{o.sample && <span className="sampletag">{tr("sample")}</span>}<br />
         {tr("stillAvail")}: {fmt(o.items)}<br />
         {o.availableUntil && <>{tr("until")} {o.availableUntil}</>}
       </Popup>
@@ -176,7 +176,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
   const needMarker = (n) => (
     <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
       <Popup>
-        <b>{n.people} {tr("needPop")}</b><br />
+        <b>{n.people} {tr("needPop")}</b>{n.sample && <span className="sampletag">{tr("sample")}</span>}<br />
         <span className={`lvl lvl-${level(n.urgency || 0)}`} title={`score ${n.urgency}/100`}>{tr("levelName")(n.urgency || 0)}</span>
         {n.urgencyWhy && n.urgencyWhy.length > 0 && (
           <div className="why">

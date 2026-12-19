@@ -103,6 +103,8 @@ export default function App() {
 
       {DEMO && <div className="demo">{tr("demo")}</div>}
       {error && <div className="error">{error}</div>}
+      {city === "delhi" && [...data.needs, ...data.offers, ...data.matches].some((x) => x.sample) &&
+        <div className="demo">🧪 {tr("sampleBanner")}</div>}
       {city !== "delhi" && !data.needs.length && !data.offers.length && !data.matches.length &&
         <div className="demo">{tr("emptyCity")(cityName(city, lang))}</div>}
       {cold && <div className="coldbar">🥶 {tr("coldBanner")(w ? w.low : "")}</div>}
@@ -122,6 +124,12 @@ export default function App() {
             </div>
           </div>
 
+          <div className="sosbar">
+            🚨 <span>{tr("sos")}</span>
+            <a href="tel:112" className="call">📞 112</a>
+            {city === "delhi" && <a href="tel:14461" className="call alt" title={tr("rescue")}>🏠 14461</a>}
+          </div>
+
           <nav className="tabs">
             <button className={tab === "need" ? "on" : ""} onClick={() => { setTab("need"); setSelectedRun(null); }}>🆘 {tr("tabNeed")}</button>
             <button className={tab === "offer" ? "on" : ""} onClick={() => { setTab("offer"); setSelectedRun(null); }}>🎁 {tr("tabOffer")}</button>
@@ -131,7 +139,7 @@ export default function App() {
           </nav>
 
           {tab === "runs" ? (
-            <RunList lang={lang} matches={data.matches} selected={selectedRun} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onSelect={selectRun} />
+            <RunList lang={lang} matches={data.matches} needs={[...data.needs, ...data.matchedNeeds]} selected={selectedRun} onDeliver={async (id, extra) => { await api.deliver(id, extra); refresh(); }} onSelect={selectRun} />
           ) : (
             <ReportForm key={tab + city} city={city} lang={lang} kind={tab} pin={pin} onPin={placePin} onSaved={() => { setPin(null); refresh(); }} />
           )}

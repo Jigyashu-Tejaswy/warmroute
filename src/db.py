@@ -158,6 +158,7 @@ def put_need(city: str, data: dict) -> dict:
         "people": data.get("people", 1), "hasChildren": data.get("hasChildren", False),
         "hasElderly": data.get("hasElderly", False), "note": data.get("note", ""),
         "rawText": data.get("rawText", ""), "urgency": urgency, "urgencyWhy": why, "reports": 1, "ver": 0,
+        "sample": bool(data.get("sample", False)),  # seeded demo data, labelled as such in the app
         "status": "open", "createdAt": now_iso(),
         "GSI1PK": f"CITY#{city}#NEED#open", "GSI1SK": f"{100 - urgency:03d}#{nid}",
     }
@@ -175,6 +176,7 @@ def put_offer(city: str, data: dict) -> dict:
         "donorName": data.get("donorName", ""), "donorContact": data.get("donorContact", ""),
         "availableUntil": data.get("availableUntil", ""), "note": data.get("note", ""),
         "rawText": data.get("rawText", ""), "status": "open", "createdAt": created, "ver": 0,
+        "sample": bool(data.get("sample", False)),
         "GSI1PK": f"CITY#{city}#OFFER#open", "GSI1SK": f"{created}#{oid}",
     }
     table().put_item(Item=to_ddb(item))
@@ -229,6 +231,7 @@ def commit_match(offer: dict, need: dict, give: dict, km: float, reason: str,
         "pickup": {"lat": offer["lat"], "lng": offer["lng"], "donorName": offer.get("donorName", "")},
         "drop": {"lat": need["lat"], "lng": need["lng"], "note": need.get("note", "")},
         "reason": reason, "status": "reserved", "createdAt": created,
+        "sample": bool(need.get("sample") or offer.get("sample")),
         "GSI1PK": f"CITY#{city}#MATCH", "GSI1SK": f"{created}#{mid}",
     }
     try:

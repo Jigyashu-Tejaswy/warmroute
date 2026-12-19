@@ -46,6 +46,13 @@ const EN = {
   nearest: (name, d, beds) => `Nearest shelter: ${name}, ${d} km, ${beds} beds (call first)`,
   lNearest: "Nearest shelter", lGlow: "People waiting", lReach: "Your 8 km reach",
   lensHint: "Map shows what this tab needs",
+  sampleBanner: "Delhi shows sample reports for the demo. Weather, shelter names and anything you report are real.",
+  sample: "sample",
+  sos: "Someone unresponsive or shivering hard? Call 112 now.",
+  rescue: "Homeless rescue (DUSIB, Delhi)",
+  share: "Share on WhatsApp",
+  shareText: (items, from, to, url) => `WarmRoute run: ${items}\nPick up: ${from}\nDrop: ${to}\nRoute: ${url}`,
+  impact: "Impact so far", reached: "people reached", median: "median report → delivery", min: "min", hr: "h",
   tonightIn: (c) => `Tonight in ${c}`, emptyCity: (c) => `No reports in ${c} yet. Be the first: report a need or offer help.`,
 };
 
@@ -91,6 +98,13 @@ const HI = {
   nearest: (name, d, beds) => `सबसे पास शेल्टर: ${name}, ${d} किमी, ${beds} बेड (पहले फ़ोन करें)`,
   lNearest: "सबसे पास शेल्टर", lGlow: "इंतज़ार में लोग", lReach: "आपकी 8 किमी पहुँच",
   lensHint: "नक्शा इस टैब के हिसाब से",
+  sampleBanner: "दिल्ली में डेमो के लिए नमूना रिपोर्टें हैं। मौसम, शेल्टर के नाम और आपकी रिपोर्ट असली हैं।",
+  sample: "नमूना",
+  sos: "कोई बेहोश है या बहुत काँप रहा है? अभी 112 पर कॉल करें।",
+  rescue: "बेघर बचाव (DUSIB, दिल्ली)",
+  share: "WhatsApp पर भेजें",
+  shareText: (items, from, to, url) => `WarmRoute डिलीवरी: ${items}\nयहाँ से लें: ${from}\nयहाँ दें: ${to}\nरास्ता: ${url}`,
+  impact: "अब तक का असर", reached: "लोगों तक पहुँचे", median: "रिपोर्ट से डिलीवरी (औसत)", min: "मिनट", hr: "घंटे",
   tonightIn: (c) => `आज रात ${c}`, emptyCity: (c) => `${c} में अभी कोई रिपोर्ट नहीं। पहली रिपोर्ट आप करें।`,
 };
 

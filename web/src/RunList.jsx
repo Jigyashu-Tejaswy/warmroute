@@ -36,8 +36,28 @@ function DeliverForm({ m, lang, onDone, onCancel }) {
   );
 }
 
-export default function RunList({ matches, onDeliver, onSelect, selected, lang }) {
+const mapsUrl = (m) => `https://www.google.com/maps/dir/?api=1&waypoints=${m.pickup.lat},${m.pickup.lng}&destination=${m.drop.lat},${m.drop.lng}&travelmode=driving&dir_action=navigate`;
+
+// Report-to-delivery times in minutes for delivered runs.
+function impact(matches, needs) {
+  const byId = Object.fromEntries(needs.map((n) => [n.id, n]));
+  const done = matches.filter((m) => m.status === "delivered" && m.deliveredAt);
+  const people = new Set(), mins = [];
+  let reached = 0;
+  for (const m of done) {
+    const n = byId[m.needId];
+    if (n && !people.has(n.id)) { people.add(n.id); reached += n.people || 1; }
+    if (n && n.createdAt) mins.push((new Date(m.deliveredAt) - new Date(n.createdAt)) / 60000);
+  }
+  mins.sort((a, b) => a - b);
+  const median = mins.length ? mins[Math.floor(mins.length / 2)] : null;
+  return { reached, median, runs: done.length };
+}
+
+export default function RunList({ matches, onDeliver, onSelect, selected, lang, needs = [] }) {
   const tr = (k) => t(lang, k);
+  const imp = impact(matches, needs);
+  const dur = (m) => (m < 120 ? `${Math.max(1, Math.round(m))} ${tr("min")}` : `${(m / 60).toFixed(1)} ${tr("hr")}`);
   const [open_, setOpen] = useState(null);
   const open = matches.filter((m) => m.status !== "delivered");
   const done = matches.filter((m) => m.status === "delivered");
@@ -46,6 +66,13 @@ export default function RunList({ matches, onDeliver, onSelect, selected, lang }
 
   return (
     <div className="runs">
+      {imp.runs > 0 && (
+        <div className="impact">
+          <b>{tr("impact")}</b>
+          <div><span className="big">{imp.reached}</span> {tr("reached")}</div>
+          {imp.median !== null && <div><span className="big">{dur(imp.median)}</span> {tr("median")}</div>}
+        </div>
+      )}
       {open.length > 0 && <h3>{tr("toDeliver")} ({open.length})</h3>}
       {open.map((m, i) => (
         <div key={m.id} className={`run ${selected === m.id ? "sel" : ""}`} onClick={() => onSelect(m)}>
@@ -53,7 +80,7 @@ export default function RunList({ matches, onDeliver, onSelect, selected, lang }
             <b><span className="runno">{i + 1}</span> {fmt(m.items)}</b>
             <span className="km">{m.distanceKm} km</span>
           </div>
-          <div className="small">🔒 {tr("reserved")}</div>
+          <div className="small">🔒 {tr("reserved")}{m.sample && <span className="sampletag">{tr("sample")}</span>}</div>
           <div className="leg"><span className="from">🎁 {tr("pickup")}</span> <b>{m.pickup.donorName || tr("donor")}</b></div>
           <div className="leg"><span className="to">🆘 {tr("drop")}</span> <b>{m.drop.note || tr("pinned")}</b></div>
           <div className="reason">{m.reason}</div>
@@ -63,8 +90,12 @@ export default function RunList({ matches, onDeliver, onSelect, selected, lang }
           ) : (
             <div className="row">
               <a className="btn-route" target="_blank" rel="noreferrer"
-                 href={`https://www.google.com/maps/dir/?api=1&waypoints=${m.pickup.lat},${m.pickup.lng}&destination=${m.drop.lat},${m.drop.lng}&travelmode=driving&dir_action=navigate`}>
+                 href={mapsUrl(m)} onClick={(e) => e.stopPropagation()}>
                 🗺️ {tr("route")}
+              </a>
+              <a className="btn-wa" target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title={tr("share")}
+                 href={`https://wa.me/?text=${encodeURIComponent(tr("shareText")(fmt(m.items), m.pickup.donorName || tr("donor"), m.drop.note || tr("pinned"), mapsUrl(m)))}`}>
+                💬
               </a>
               <button className="primary" onClick={(e) => { e.stopPropagation(); setOpen(m.id); }}>✅ {tr("markDelivered")}</button>
             </div>
