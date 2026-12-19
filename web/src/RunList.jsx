@@ -24,7 +24,7 @@ export default function RunList({ matches, onDeliver, onFocus, lang }) {
           <div className="reason">{m.reason}</div>
           <div className="row">
             <a className="btn-route" target="_blank" rel="noreferrer"
-               href={`https://www.google.com/maps/dir/?api=1&origin=${m.pickup.lat},${m.pickup.lng}&destination=${m.drop.lat},${m.drop.lng}`}>
+               href={`https://www.google.com/maps/dir/?api=1&waypoints=${m.pickup.lat},${m.pickup.lng}&destination=${m.drop.lat},${m.drop.lng}&travelmode=driving&dir_action=navigate`}>
               🗺️ {tr("route")}
             </a>
             <button className="primary" onClick={(e) => { e.stopPropagation(); onDeliver(m.id); }}>✅ {tr("markDelivered")}</button>
