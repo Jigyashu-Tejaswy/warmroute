@@ -1,79 +1,127 @@
-# WarmRoute
+# ❄️ WarmRoute
 
-Match blankets, warm clothes and food from donors to the people and night shelters that need them tonight, and route volunteers to deliver them before the coldest hours.
+**Winter relief, matched and routed before the coldest hours.**
 
-Built for WeMakeDevs Winter Hacks (AWS Builder Center).
+WarmRoute connects the people who *see* someone sleeping out in the cold with the people who *have* blankets, food and tea, and gives volunteers a short delivery run that reaches the most urgent people first.
 
-## How it works
+- **Live app:** https://main.d3ajb2txbisviy.amplifyapp.com
+- **Live API:** https://zczilzh5m9.execute-api.ap-south-1.amazonaws.com
+- Built for **WeMakeDevs Winter Hacks × AWS Builder Center** (Dec 2026)
 
-1. Anyone reports a need or an offer in plain language ("6 people under Moolchand flyover, 2 kids, need blankets") and drops a pin.
-2. **Amazon Bedrock** (Nova Lite) turns the message into structured data: items, counts, children, elderly.
-3. The item is saved in **DynamoDB**, keyed by city and a 5-character geohash (about 5 km cells).
-4. A **DynamoDB Stream** triggers the matcher **Lambda**, which pairs offers with the most urgent needs within 8 km and asks Bedrock for a one-line reason a volunteer can read.
-5. The web app shows open needs, offers, shelters and matches on a live map.
+## One person, one winter night
+
+Shabnam runs a tea stall next to the Moolchand flyover in Delhi. Every winter night she sees the same family under the flyover: six people, two of them children, one thin blanket between them. She has WhatsApp and five minutes, but no idea who to call.
+
+On the other side of the city, a Hauz Khas resident welfare association has 15 spare quilts in a storeroom. They want to give them tonight, but don't know where they're needed.
+
+Delhi has help: DUSIB runs around 197 night shelters and about 250 tents, and hospital-side shelters fill up on the coldest nights. **The gap isn't stock. It's coordination.** Blankets pile up where donors live, not where people sleep.
+
+WarmRoute closes that gap in under a minute:
+
+1. Shabnam types *"6 log flyover ke neeche, 2 bachche, kambal chahiye"* and drops a pin.
+2. The RWA types *"15 razai, aaj raat 11 baje tak"* and drops their pin.
+3. WarmRoute matches them automatically, ranks by urgency (children, elderly, temperature) and distance, and shows a volunteer the run: pick up here, drop there, Google Maps route, *Mark delivered*.
+
+### Who uses it
+
+The person in the cold **never has to touch an app**. WarmRoute is used by the people around them:
+
+| Role | Who | What they do |
+| --- | --- | --- |
+| Reporter | Tea-stall owners, auto drivers, guards, shopkeepers | Report a need in any language |
+| Donor | RWAs, colleges, gurudwaras, temples, individuals | Offer items with a pickup time |
+| Volunteer | NGO and student groups on night runs | Follow runs, mark deliveries |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Web app<br/>React + Leaflet<br/>Amplify Hosting] -->|HTTPS| G[API Gateway<br/>HTTP API]
+  G --> A[Lambda: API]
+  A -->|parse free text| B[Amazon Bedrock<br/>Nova]
+  A -->|rules fallback| R[Hinglish rules parser]
+  A --> D[(DynamoDB<br/>single table + GSI)]
+  D -->|Streams: new NEED / OFFER| M[Lambda: matcher]
+  M -->|one transaction per reservation| D
+  E[EventBridge Scheduler<br/>every hour] --> W[Lambda: cold-night autopilot]
+  W -->|Open-Meteo forecast| W
+  W -->|re-score urgency, expire stale| D
+```
+
+- **Single-table DynamoDB.** Needs, offers and shelters live under `PK = CITY#<city>#GEO#<geohash5>` (cells of about 5 km). A nearby search is 9 queries: the cell and its 8 neighbours. A GSI `status-urgency` returns "open needs in Delhi, most urgent first" in one query. Each city scales independently.
+- **Event-driven matching.** A DynamoDB Stream (filtered to new needs and offers) triggers the matcher Lambda. A new offer goes to the most urgent open needs within 8 km. A new need pulls from the nearest open offers. Every match carries a one-line reason a volunteer can read.
+- **Explainable urgency.** People (capped), children, elderly, tonight's low below 8°C and hours waited each add points, capped at 100. Every need stores its reasons (`urgencyWhy`), and the map shows them as chips like *4 people +12 · children +15 · 5°C tonight +9*, so nobody has to trust a black box.
+- **Cold-night autopilot.** An EventBridge schedule runs a Lambda every hour. It reads Delhi's forecast, re-scores every open need for tonight's low and the time it has waited, and turns on a cold-night alert below 8°C. Nobody has to raise urgency by hand.
+- **Stock is never promised twice.** Needs and offers carry a version number. A match is one DynamoDB transaction: write the match and decrement both sides, only if neither changed since it was read. If two matchers race for the same 10 blankets, one wins and the other re-reads and moves on (tested in `test_stock_never_double_allocated`). Inventory goes *available → reserved → delivered*.
+- **Safeguards for anonymous reports.** A second report within 200 m and 2 hours is merged into the first ("reported by 2 people") instead of duplicated. A report nobody else confirms expires after 48 hours. Each device can send 30 reports per 10 minutes (DynamoDB counter with TTL), with API Gateway throttling on top.
+- **Delivery records without photos.** A volunteer records how many items were handed over, the time, and optionally their name. We deliberately never ask for photos of the people receiving help.
+- **Honest shelter data.** Each shelter shows when its bed count was last updated. Counts not confirmed by the shelter in the last 24 hours say "call before sending someone".
+- **AI that never blocks the field.** Free-text reports go to Amazon Bedrock (Amazon Nova) for structured extraction. If Bedrock is unavailable, a rules parser that understands Hinglish (*log, bachche, kambal, razai, chai*) takes over, so a report never fails. *(During the hackathon, Bedrock invocation was restricted on our AWS account, so the live demo runs on the rules fallback. The Bedrock path is in `src/report_parser.py` and switches on with no code change once access is enabled.)*
 
 ## AWS services
 
 | Service | Used for |
 | --- | --- |
 | API Gateway (HTTP API) | REST endpoints |
-| Lambda (Python 3.12, arm64) | API and matcher |
-| DynamoDB + Streams | Single-table storage, triggers matching |
-| Bedrock (Amazon Nova Lite) | Parsing free-text reports, explaining matches |
+| Lambda (Python 3.12, arm64) | API, stream matcher, cold-night autopilot |
+| EventBridge Scheduler | Hourly forecast check that re-scores urgency |
+| DynamoDB + Streams + transactions + TTL | Single-table storage, event-driven matching, safe stock reservation, rate-limit counters |
+| Amazon Bedrock (Nova) | Parsing free-text reports, explaining matches |
 | SAM / CloudFormation | Infrastructure as code |
 | Amplify Hosting | Frontend hosting |
-| EventBridge + SNS (coming) | Cold-night alerts to volunteers |
 
 ## API
 
 | Method | Path | Body or query |
 | --- | --- | --- |
-| POST | `/parse` | `{"text": "..."}` previews what Bedrock extracts, saves nothing |
+| POST | `/parse` | `{"text": "..."}` previews what the parser extracts, saves nothing |
 | POST | `/needs` | `{"city","lat","lng","text"}` or structured `items`, `people`, `hasChildren`, `hasElderly` |
 | POST | `/offers` | `{"city","lat","lng","text"}` or structured `items`, `donorName`, `availableUntil` |
 | POST | `/shelters` | `{"city","lat","lng","name","bedsTotal","bedsFree","stock"}` |
-| GET | `/map?city=delhi` | open needs, matched needs, offers, shelters, recent matches |
+| GET | `/map?city=delhi` | open needs, matched needs, offers, shelters, recent matches, tonight's weather |
 | GET | `/matches?city=delhi` | recent matches for volunteers |
-| POST | `/matches/{id}/deliver` | volunteer marks a drop delivered |
+| POST | `/matches/{id}/deliver` | `{"items"?, "volunteer"?}` records what was handed over and when |
 
-## Run it
+## Run it yourself
 
-Prerequisites: AWS CLI configured for `us-east-1`, AWS SAM CLI, Python 3.12.
+Prerequisites: AWS CLI, AWS SAM CLI. No `sam build` is needed (no third-party Python packages).
 
 ```bash
-sam build
-sam deploy --guided          # first time: stack name warmroute, region us-east-1, accept defaults
-# copy ApiUrl from the outputs, then:
-curl -X POST "$API/parse" -H 'content-type: application/json' \
-  -d '{"text":"6 people under Moolchand flyover, 2 kids, need blankets"}'
-python scripts/seed.py "$API"
-curl "$API/map?city=delhi"
+sam deploy --region ap-south-1 --stack-name warmroute --resolve-s3 \
+  --capabilities CAPABILITY_IAM --parameter-overrides BedrockModelId=amazon.nova-lite-v1:0
+python3 scripts/seed.py <ApiUrl>          # real DUSIB shelter names, sample needs and offers
 ```
+
+Bedrock calls go to `us-east-1` by default (set `BEDROCK_REGION` to change).
 
 Tests (DynamoDB mocked with moto, no AWS needed):
 
 ```bash
 pip install boto3 "moto[dynamodb]" pytest
-pytest -q
+python -m pytest -q
 ```
 
-## Web app (`web/`)
+### Web app (`web/`)
 
-React + Vite + Leaflet. Report a need or offer in plain language, see it on the live map, and work through volunteer runs.
+React + Vite + Leaflet.
 
 ```bash
-cd web
-npm install
-npm run dev            # demo mode: runs fully in the browser, no AWS needed
+cd web && npm install
+npm run dev                 # demo mode: runs fully in the browser, no AWS needed
+echo "VITE_API_URL=<ApiUrl>" > .env && npm run build   # build against the live API
 ```
 
-To use the real backend, create `web/.env` with `VITE_API_URL=<ApiUrl from sam deploy>` and restart `npm run dev`.
+Deploy `web/dist` to Amplify Hosting (*Deploy without Git*).
 
-Deploy to **AWS Amplify Hosting**: `npm run build`, zip the contents of `web/dist`, then in the Amplify console choose *Deploy without Git* and upload the zip.
+## Roadmap
 
-## Data model
-
-One DynamoDB table. Needs, offers and shelters live under `PK = CITY#<city>#GEO#<geohash5>`, so a nearby search is 9 queries (the cell and its 8 neighbours) and each city scales independently. A GSI `status-urgency` returns "open needs in Delhi, most urgent first" in one query.
+- **Voice reports** in Hindi with Amazon Transcribe, for reporters who can't type easily
+- **WhatsApp share links**, so reporters need no install
+- **Volunteer alerts:** SNS / WhatsApp push when the autopilot raises a cold-night alert
+- **Shelter caretaker login** to confirm bed counts each evening
+- **Volunteer verification** of anonymous reports, and a "picked up" step between reserved and delivered
+- **More cities:** the data model is already partitioned by city
+- Partner pilot with a Delhi night-run volunteer group
 
 ## License
 
