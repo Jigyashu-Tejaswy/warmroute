@@ -168,7 +168,7 @@ def test_stale_single_report_expires(app):
     api, db, _ = app
     _, n = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2}, "people": 2})
     db.table().update_item(Key={"PK": f"CITY#delhi#GEO#{n['geohash']}", "SK": f"NEED#{n['id']}"},
-                           UpdateExpression="SET createdAt = :t", ExpressionAttributeValues={":t": "2020-01-01T00:00:00Z"})
+                           UpdateExpression="SET createdAt = :t, lastSeenAt = :t", ExpressionAttributeValues={":t": "2020-01-01T00:00:00Z"})
     db.rescore_open_needs("delhi", None)
     _, m = call(api, "GET", "/map", qs={"city": "delhi"})
     assert m["needs"] == []
@@ -191,3 +191,136 @@ def test_autopilot_covers_every_city(app, monkeypatch):
     assert m["weather"]["coldAlert"] and len(m["needs"]) == 1
     _, d = call(api, "GET", "/map", qs={"city": "delhi"})
     assert d["needs"] == []
+
+
+def test_emergency_is_flagged_and_critical(app):
+    api, db, _ = app
+    import report_parser
+    for text in ("ek aadmi behosh pada hai, saans nahi le raha", "एक आदमी बेहोश है", "man unconscious not breathing"):
+        assert report_parser.parse(text)["emergency"] is True
+    s, need = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.56, "lng": 77.23,
+                                            "text": "ek aadmi behosh pada hai, saans nahi le raha"})
+    assert s == 201 and need["emergency"] is True and need["urgency"] >= 45
+    assert any(w["k"] == "emergency" for w in need["urgencyWhy"])
+    assert report_parser.parse("6 log flyover ke neeche, kambal chahiye")["emergency"] is False
+
+
+def test_gibberish_is_not_saved_and_people_are_capped(app):
+    api, db, _ = app
+    s, body = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.56, "lng": 77.23, "text": "hello"})
+    assert s == 422 and body["understood"] is False
+    s, _ = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.56, "lng": 77.23, "text": "1000000 log, kambal chahiye"})
+    assert s == 422
+    s, body = call(api, "POST", "/parse", {"text": "50 log kambal chahiye"})
+    assert s == 200 and body["understood"] is True and body["people"] == 50
+
+
+def test_city_and_bounds_are_checked_on_the_server(app):
+    api, db, _ = app
+    s, _ = call(api, "POST", "/offers", {"city": "delhi", "lat": 25.55, "lng": 84.67, "text": "10 blankets"})
+    assert s == 400  # a Bihar point filed under Delhi
+    s, _ = call(api, "POST", "/offers", {"city": "<script>", "lat": 28.56, "lng": 77.23, "text": "10 blankets"})
+    assert s == 400
+    s, _ = call(api, "GET", "/map", qs={"city": "<script>"})
+    assert s == 400
+
+
+def test_donor_phone_is_never_public(app):
+    api, db, _ = app
+    s, _ = call(api, "POST", "/offers", {"city": "delhi", "lat": 28.56, "lng": 77.23, "donorName": "Ananya",
+                                         "donorContact": "9999999999", "text": "10 blankets"})
+    assert s == 201
+    s, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert m["offers"] and all("donorContact" not in o for o in m["offers"])
+
+
+def test_tonight_low_is_the_next_12_hours():
+    import weather
+    times = ["2026-12-19T05:00", "2026-12-19T22:00", "2026-12-19T23:00", "2026-12-20T05:00", "2026-12-20T13:00"]
+    temps = [9.0, 12.5, 12.0, 10.8, 20.0]
+    assert weather.next_12h_low("2026-12-19T23:30", times, temps) == 10.8  # not this morning's 9.0
+
+
+def test_indian_phrasing_counts_people_and_pairs():
+    import report_parser
+    r = report_parser.parse_with_rules("2 bachche aur ek budhi amma, bahut thand, khana bhi nahi")
+    assert r["people"] == 3 and r["items"]["food"] >= 3 and "blanket" in r["items"]
+    r = report_parser.parse_with_rules("I can give 10 sweaters and 5 pairs of shoes till 10pm")
+    assert r["items"] == {"sweater": 10, "shoes": 5}
+
+
+def _reserved_run(api, db, matcher):
+    call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 5}, "people": 5})
+    _, offer = call(api, "POST", "/offers", {"city": "delhi", "lat": 28.5677, "lng": 77.2433, "donorName": "Rohit",
+                                             "items": {"blanket": 8}})
+    item = db.from_ddb(db.table().get_item(Key={"PK": f"CITY#delhi#GEO#{offer['geohash']}", "SK": f"OFFER#{offer['id']}"})["Item"])
+    return matcher.handle_item(item)[0], offer
+
+
+def test_volunteer_claims_a_run_and_can_report_failure(app):
+    api, db, matcher = app
+    run, offer = _reserved_run(api, db, matcher)
+    s, r = call(api, "POST", f"/matches/{run['id']}/start", {"volunteer": "Aman"})
+    assert s == 200 and r["status"] == "in_progress" and r["startedBy"] == "Aman"
+    _, second = call(api, "POST", f"/matches/{run['id']}/start", {"volunteer": "Zoya"})
+    assert second["startedBy"] == "Aman"  # already claimed: the second volunteer sees who has it
+    s, failed = call(api, "POST", f"/matches/{run['id']}/fail", {"reason": "people moved", "volunteer": "Aman"})
+    assert s == 200 and failed["status"] == "failed"
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert m["needs"] and m["needs"][0]["items"] == {"blanket": 5}  # need reopened with its stock
+    assert m["offers"] and m["offers"][0]["items"] == {"blanket": 8}  # blankets are back on the offer
+    s, done = call(api, "POST", f"/matches/{run['id']}/deliver", {})
+    assert done["status"] == "failed"  # a failed run can't be marked delivered afterwards
+
+
+def test_run_actions_are_rate_limited(app):
+    api, db, _ = app
+    assert all(db.allow_report("9.9.9.9", "run", 3) for _ in range(3))
+    assert not db.allow_report("9.9.9.9", "run", 3) and db.allow_report("9.9.9.9")  # reports have their own bucket
+
+
+def test_second_report_keeps_a_need_alive(app):
+    api, db, _ = app
+    _, n = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2}, "people": 2})
+    key = {"PK": f"CITY#delhi#GEO#{n['geohash']}", "SK": f"NEED#{n['id']}"}
+    db.table().update_item(Key=key, UpdateExpression="SET lastSeenAt = :t", ExpressionAttributeValues={":t": db.ago_iso(300)})  # quiet for 5 h
+    call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2}, "people": 2,
+                                  "confirm": True})  # "still there"
+    db.rescore_open_needs("delhi", None)
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert len(m["needs"]) == 1 and m["needs"][0]["reports"] == 2
+
+
+def test_match_radius_really_is_8_km(app):
+    import geo
+    gh = geo.encode(28.6, 77.2)
+    one, two = geo.neighbours(gh), geo.neighbours(gh, 2)
+    assert len(one) == 9 and len(two) == 25
+    # a point 7 km due east is outside the 1-ring cells but inside the 2-ring cells
+    east = geo.encode(28.6, 77.2 + 7 / 97.7)
+    assert east in two
+
+
+def test_sample_data_can_be_backdated_but_real_reports_cannot(app):
+    api, db, _ = app
+    _, sample = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2},
+                                              "people": 2, "sample": True, "ageMinutes": 150})
+    assert db.hours_since(sample["createdAt"]) > 2
+    _, real = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.6, "lng": 77.3, "items": {"blanket": 2},
+                                            "people": 2, "ageMinutes": 150})
+    assert db.hours_since(real["createdAt"]) < 0.1
+
+
+def test_public_api_has_no_shelter_route():
+    template = open(os.path.join(os.path.dirname(__file__), "..", "template.yaml")).read()
+    assert "Path: /shelters" not in template and "/matches/{id}/start" in template
+
+
+def test_shelters_load_through_a_direct_lambda_event(app):
+    api, db, _ = app
+    event = {"requestContext": {"http": {"method": "POST", "sourceIp": ""}}, "rawPath": "/shelters",
+             "body": json.dumps({"city": "delhi", "name": "Test shelter", "lat": 28.6, "lng": 77.2, "bedsTotal": 50, "bedsFree": 10})}
+    resp = api.handler(event, None)
+    assert resp["statusCode"] == 201
+    s, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert [x["name"] for x in m["shelters"]] == ["Test shelter"]

@@ -69,11 +69,12 @@ Resources:
       Events:
         CreateNeed:   { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /needs, Method: POST } }
         CreateOffer:  { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /offers, Method: POST } }
-        UpsertShelter: { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /shelters, Method: POST } }
         Parse:        { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /parse, Method: POST } }
         Map:          { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /map, Method: GET } }
         Matches:      { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: /matches, Method: GET } }
         Deliver:      { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: "/matches/{id}/deliver", Method: POST } }
+        StartRun:     { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: "/matches/{id}/start", Method: POST } }
+        FailRun:      { Type: HttpApi, Properties: { ApiId: !Ref WarmRouteApi, Path: "/matches/{id}/fail", Method: POST } }
 
   MatcherFunction:
     Type: AWS::Serverless::Function

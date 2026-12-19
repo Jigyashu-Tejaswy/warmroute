@@ -55,12 +55,13 @@ def _normalise(d: dict) -> dict:
     return {
         "kind": "offer" if str(d.get("kind", "")).lower() == "offer" else "need",
         "items": items,
-        "people": int(d.get("people") or 0),
+        "people": max(0, min(int(d.get("people") or 0), MAX_PEOPLE)),
         "hasChildren": bool(d.get("hasChildren")),
         "hasElderly": bool(d.get("hasElderly")),
         "placeText": str(d.get("placeText") or ""),
         "availableUntil": str(d.get("availableUntil") or ""),
         "summary": str(d.get("summary") or ""),
+        "evidence": list(d.get("evidence") or [])[:12],
     }
 
 
@@ -73,6 +74,41 @@ def parse_with_bedrock(text: str) -> dict:
     )
     out = resp["output"]["message"]["content"][0]["text"]
     return _normalise(_extract_json(out))
+
+
+MAX_PEOPLE = 200  # anything above this is almost certainly a typo or a prank
+
+# Words that mean "someone may be dying". Matched on the raw text, in English, Hinglish and Hindi.
+EMERGENCY_PATTERNS = [
+    r"behosh", r"बेहोश", r"unconscious", r"unresponsive", r"not responding", r"not moving", r"hil nahi", r"हिल नहीं",
+    r"saans nahi", r"saans nhi", r"सांस नहीं", r"साँस नहीं", r"not breathing", r"can'?t breathe", r"cannot breathe", r"no pulse",
+    r"bleeding", r"khoon", r"खून", r"\bfits?\b", r"seizure", r"daura", r"दौरा",
+    r"hypothermi", r"shivering (badly|hard|a lot)", r"kaanp (raha|rahi|rahe)", r"कांप (रहा|रही|रहे)",
+    r"dying", r"mar raha", r"mar rahi", r"mar rahe", r"मर रहा", r"मर रही", r"मर रहे", r"\bdead\b", r"mar gaya", r"मर गया",
+    r"heart attack", r"dil ka daura", r"chest pain", r"bachcha akela", r"child alone", r"baby alone",
+]
+NEED_CUES = ("need", "chahiye", "chahie", "चाहिए", "thand", "thanda", "ठंड", "cold", "freezing", "sleeping", "so rahe",
+             "so raha", "so rahi", "सो रहे", "सो रहा", "bhookh", "hungry", "भूख", "bina", "without", "no blanket", "nahi hai", "नहीं है",
+             "help", "madad", "मदद", "stuck", "outside", "footpath", "flyover", "bus stop", "station")
+COLD_WORDS = ("thand", "thanda", "ठंड", "cold", "freezing", "kaanp", "shiver")
+ROLE_RE = re.compile(
+    r"(?:(\d+|ek|one|a|an)\s+)?(?:(?:budhi|budha|bujurg|buzurg|old|elderly|bimar|sick|chhota|chhoti|small|young)\s+)?"
+    r"(bachch\w*|bachh\w*|kids?|child(?:ren)?|babies|baby|aurat\w*|women|woman|men|man|aadmi|admi|budh\w*|buzurg|elder\w*|"
+    r"amma|baba|दादी|दादा|बच्च\w*|औरत\w*|आदमी|बुज़ुर्ग|बुजुर्ग|बूढ़\w*|अम्मा|बाबा)", re.I)
+
+
+def is_emergency(text: str) -> bool:
+    t = text.lower()
+    return any(re.search(p, t) for p in EMERGENCY_PATTERNS)
+
+
+def _count_roles(t: str) -> int:
+    """'2 bachche aur ek budhi amma' -> 3. Used only when no explicit 'N log' is given."""
+    total = 0
+    for m in ROLE_RE.finditer(t):
+        n = m.group(1)
+        total += int(n) if n and n.isdigit() else 1
+    return total
 
 
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -116,20 +152,36 @@ def parse_with_rules(text: str) -> dict:
     t = _normalise_numbers(text.lower())
     kind = "offer" if any(w in t for w in OFFER_WORDS) else "need"
     items = {}
+    evidence = []  # what the parser saw, so a person can check it: [{"said": "2 bachche", "means": "children"}]
     rest = t  # matched words are blanked out so "dawai" isn't also counted as "dawa"
     for word in sorted(ITEMS + list(SYNONYMS), key=len, reverse=True):
         name = SYNONYMS.get(word, word)
-        pat = rf"(\d+)\s*{re.escape(word)}"
+        pat = rf"(\d+)\s*(?:(?:pairs?|packets?|pieces?|sets?)\s+of\s+)?{re.escape(word)}"
         counts = [int(n) for n in re.findall(pat, rest)]
         if counts:
             items[name] = items.get(name, 0) + sum(counts)
+            m_say = re.search(pat, rest)
+            evidence.append({"said": m_say.group(0).strip() if m_say else word, "means": f"item:{name}"})
             rest = re.sub(pat, " ", rest)
         if word in rest:
+            if name not in items:
+                evidence.append({"said": word, "means": f"item:{name}"})
             items.setdefault(name, 1)
             rest = rest.replace(word, " ")
     people_m = re.search(rf"(\d+)\s*(?:[^\s\d,]+\s+){{0,2}}?{PEOPLE_WORDS}", t)
-    people = int(people_m.group(1)) if people_m else (0 if kind == "offer" else 1)
+    if people_m:
+        people = int(people_m.group(1))
+        evidence.append({"said": people_m.group(0).strip(), "means": f"people:{people}"})
+    elif kind == "offer":
+        people = 0
+    else:
+        people = _count_roles(t) or 1
+    too_many = people > MAX_PEOPLE
+    people = min(people, MAX_PEOPLE)
+    understood = (not too_many) and (bool(items) or bool(people_m) or any(w in t for w in NEED_CUES) or (kind == "need" and _count_roles(t) > 0))
     if kind == "need":
+        if "blanket" not in items and any(w in t for w in COLD_WORDS):
+            items["blanket"] = max(people, 1)  # "bahut thand" with no item named means blankets
         for k in list(items):
             items[k] = max(items[k], people)
     until = ""
@@ -140,12 +192,16 @@ def parse_with_rules(text: str) -> dict:
         if suffix == "pm" or (suffix in ("baje", "बजे") and h < 12 and any(w in t for w in NIGHT_WORDS)):
             h = h % 12 + 12
         until = f"{h:02d}:00"
+    for means, words in (("children", CHILD_WORDS), ("elderly", ELDER_WORDS)):
+        tok = next((x for x in t.split() if any(w in x for w in words)), None)
+        if tok:
+            evidence.append({"said": tok.strip(",.;"), "means": means})
     return _normalise({
-        "kind": kind, "items": items or {"blanket": max(people, 1)}, "people": people,
+        "kind": kind, "items": items or {"blanket": max(people, 1)}, "people": people, "evidence": evidence,
         "hasChildren": any(w in t for w in CHILD_WORDS),
         "hasElderly": any(w in t for w in ELDER_WORDS),
         "placeText": "", "availableUntil": until, "summary": text[:120],
-    })
+    }) | {"understood": understood}
 
 
 def parse(text: str) -> dict:
@@ -156,6 +212,10 @@ def parse(text: str) -> dict:
         print(f"bedrock parse failed, using rules: {exc}")
         result = parse_with_rules(text)
         result["parsedBy"] = "rules"
+    result.setdefault("understood", bool(result["items"]) or result["people"] > 0)
+    result["emergency"] = is_emergency(text)
+    if result["emergency"]:
+        result["understood"] = True
     return result
 
 
@@ -164,11 +224,19 @@ def priority_word(u: int) -> str:
     return "critical" if u >= 45 else "high" if u >= 25 else "moderate"
 
 
+def _plural_item(k: str, v: int) -> str:
+    unit = {"food": "food packet", "tea": "cup of tea", "socks": "pair of socks"}.get(k, k)
+    if v == 1:
+        return f"1 {unit}"
+    return f"{v} " + {"cup of tea": "cups of tea", "pair of socks": "pairs of socks"}.get(unit, unit + "s")
+
+
 def explain_match(need: dict, offer: dict, give: dict, km: float) -> str:
     """One-line human reason for a match. Uses Bedrock, falls back to a template."""
+    n = need.get("people", 1)
     fallback = (
-        f"{', '.join(f'{v} {k}' for k, v in give.items())} from {offer.get('donorName') or 'a donor'} "
-        f"{km:.1f} km away to {need.get('people', 1)} people"
+        f"{', '.join(_plural_item(k, v) for k, v in give.items())} from {(offer.get('donorName') or '').strip() or 'a donor'}, "
+        f"{km:.1f} km away, for {n} {'person' if n == 1 else 'people'}"
         + (" including children" if need.get("hasChildren") else "")
         + (" and elderly" if need.get("hasElderly") else "")
         + f" (priority: {priority_word(need.get('urgency', 0))})."

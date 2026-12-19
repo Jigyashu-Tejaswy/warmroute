@@ -20,13 +20,21 @@ CITIES = {
 COLD_C = 8  # below this, urgency gets a cold boost
 
 
+def next_12h_low(current_time: str, times: list, temps: list) -> float:
+    """Lowest temperature from this hour to 12 hours ahead (not the calendar day's minimum, which may be this morning's)."""
+    start = current_time[:13]  # "2026-12-19T23"
+    window = [t for ts, t in zip(times, temps) if ts[:13] >= start and t is not None][:13]
+    return min(window)
+
+
 def fetch_forecast(lat: float, lng: float) -> dict:
     url = ("https://api.open-meteo.com/v1/forecast"
            f"?latitude={lat}&longitude={lng}&current=temperature_2m"
-           "&daily=temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=1")
+           "&hourly=temperature_2m&timezone=Asia%2FKolkata&forecast_days=2")
     with urllib.request.urlopen(url, timeout=10) as r:
         d = json.loads(r.read())
-    return {"nowC": round(d["current"]["temperature_2m"], 1), "lowC": round(d["daily"]["temperature_2m_min"][0], 1)}
+    low = next_12h_low(d["current"]["time"], d["hourly"]["time"], d["hourly"]["temperature_2m"])
+    return {"nowC": round(d["current"]["temperature_2m"], 1), "lowC": round(low, 1)}
 
 
 def run_city(city: str, forecast: dict) -> dict:

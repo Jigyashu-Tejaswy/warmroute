@@ -202,6 +202,20 @@ export const demoApi = {
     }
     return m;
   },
+  async start(matchId, extra = {}) {
+    const m = store.matches.find((x) => x.id === matchId);
+    if (m && m.status === "reserved") { m.status = "in_progress"; m.startedBy = (extra.volunteer || "").slice(0, 40); }
+    return m;
+  },
+  async fail(matchId, extra = {}) {
+    const m = store.matches.find((x) => x.id === matchId);
+    if (m && (m.status === "reserved" || m.status === "in_progress")) {
+      m.status = "failed"; m.failReason = (extra.reason || "").slice(0, 80);
+      const n = store.needs.find((x) => x.id === m.needId), o = store.offers.find((x) => x.id === m.offerId);
+      for (const it of [n, o]) if (it) { for (const [k, v] of Object.entries(m.items)) it.items[k] = (it.items[k] || 0) + v; it.status = "open"; }
+    }
+    return m;
+  },
   async map(city = "delhi") {
     const clone = (x) => JSON.parse(JSON.stringify(x));
     return clone({

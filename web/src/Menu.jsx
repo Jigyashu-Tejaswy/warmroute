@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { CITIES, cityName } from "./cities.js";
 import { Icon } from "./icons.jsx";
 import { t } from "./i18n.js";
@@ -5,14 +6,36 @@ import { t } from "./i18n.js";
 // Slide-in menu: navigation, city, language, emergency numbers, how it works, about.
 export default function Menu({ open, onClose, lang, setLang, city, setCity, tab, setTab, openRuns }) {
   const tr = (k) => t(lang, k);
+  const helpline = (CITIES[city] || CITIES.delhi).helpline;
   const go = (k) => { setTab(k); onClose(); };
+  const drawer = useRef(null);
+  const closeBtn = useRef(null);
+
+  // Keyboard: Escape closes, focus moves in on open and back to the Menu button on close, Tab stays inside.
+  useEffect(() => {
+    if (!open) return;
+    const back = document.activeElement;
+    closeBtn.current?.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
+      if (e.key !== "Tab" || !drawer.current) return;
+      const f = [...drawer.current.querySelectorAll("a[href],button:not([disabled]),select,input")].filter((x) => x.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); back?.focus?.(); };
+  }, [open, onClose]);
+
   return (
-    <div className={`drawer-wrap ${open ? "open" : ""}`} aria-hidden={!open}>
+    <div className={`drawer-wrap ${open ? "open" : ""}`} inert={!open}>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-label={tr("menu")}>
+      <aside className="drawer" ref={drawer} role="dialog" aria-modal="true" aria-label={tr("menu")}>
         <div className="drawer-head">
-          <span className="logo"><Icon name="snowflake" size={20} className="flake" /> WarmRoute</span>
-          <button className="icon-btn" onClick={onClose} aria-label={tr("close")}><Icon name="x" size={20} /></button>
+          <span className="logo drawer-logo"><Icon name="snowflake" size={20} className="flake" /> WarmRoute</span>
+          <button className="icon-btn" ref={closeBtn} onClick={onClose} aria-label={tr("close")}><Icon name="x" size={20} /></button>
         </div>
 
         <nav className="drawer-nav">
@@ -35,8 +58,8 @@ export default function Menu({ open, onClose, lang, setLang, city, setCity, tab,
         <section>
           <h4><Icon name="globe" size={14} /> {tr("langLabel")}</h4>
           <div className="seg">
-            <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>English</button>
-            <button className={lang === "hi" ? "on" : ""} onClick={() => setLang("hi")}>हिन्दी</button>
+            <button className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => setLang("en")}>English</button>
+            <button className={lang === "hi" ? "on" : ""} aria-pressed={lang === "hi"} onClick={() => setLang("hi")} lang="hi">हिन्दी</button>
           </div>
         </section>
 
@@ -44,8 +67,12 @@ export default function Menu({ open, onClose, lang, setLang, city, setCity, tab,
           <h4><Icon name="alert" size={14} /> {tr("emergencyTitle")}</h4>
           <a href="tel:112" className="sos-row"><b>112</b><span>{tr("n112")}</span><Icon name="phone" size={16} /></a>
           <a className="src-link" href="https://112.gov.in/" target="_blank" rel="noreferrer">112.gov.in <Icon name="external" size={11} /></a>
-          <a href="tel:14461" className="sos-row alt"><b>14461</b><span>{tr("n14461")}</span><Icon name="phone" size={16} /></a>
-          <a className="src-link" href="https://delhishelterboard.in/" target="_blank" rel="noreferrer">delhishelterboard.in <Icon name="external" size={11} /></a>
+          {helpline
+            ? <>
+                <a href={`tel:${helpline.num}`} className="sos-row alt"><b>{helpline.num}</b><span>{tr(helpline.name)}</span><Icon name="phone" size={16} /></a>
+                <a className="src-link" href={helpline.url} target="_blank" rel="noreferrer">{new URL(helpline.url).hostname} <Icon name="external" size={11} /></a>
+              </>
+            : <p className="about">{tr("noLocalLine")}</p>}
         </section>
 
         <section>

@@ -19,6 +19,8 @@ const awsApi = {
   createNeed: (body) => call("POST", "/needs", body),
   createOffer: (body) => call("POST", "/offers", body),
   deliver: (matchId, extra = {}) => call("POST", `/matches/${matchId}/deliver`, extra),
+  start: (matchId, extra = {}) => call("POST", `/matches/${matchId}/start`, extra),
+  fail: (matchId, extra = {}) => call("POST", `/matches/${matchId}/fail`, extra),
   map: (city = "delhi") => call("GET", `/map?city=${encodeURIComponent(city)}`),
 };
 

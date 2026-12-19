@@ -44,12 +44,16 @@ def decode(gh: str) -> tuple[float, float, float, float]:
     return lat, lng, (lat_rng[1] - lat_rng[0]) / 2, (lng_rng[1] - lng_rng[0]) / 2
 
 
-def neighbours(gh: str) -> list[str]:
-    """The cell itself plus its 8 surrounding cells."""
+def neighbours(gh: str, rings: int = 1) -> list[str]:
+    """The cell itself plus the cells around it: 1 ring = 9 cells, 2 rings = 25 cells.
+
+    A 5-character cell is about 4.9 km tall and 4.3 km wide at Delhi's latitude, so one ring only
+    guarantees about 4 km in every direction. Two rings guarantee more than the 8 km match radius.
+    """
     lat, lng, dlat, dlng = decode(gh)
     cells = []
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
+    for dy in range(-rings, rings + 1):
+        for dx in range(-rings, rings + 1):
             cells.append(encode(lat + dy * 2 * dlat, lng + dx * 2 * dlng, len(gh)))
     return list(dict.fromkeys(cells))
 

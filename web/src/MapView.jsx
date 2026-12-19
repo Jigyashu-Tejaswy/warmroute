@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
-import { fmtItems, km } from "./demo.js";
+import { km } from "./demo.js";
+import { orderRuns, fmtL } from "./runs.js";
 import { level, t } from "./i18n.js";
 import { CITIES, inCity } from "./cities.js";
 import { svg } from "./icons.jsx";
-
-const fmt = (items) => fmtItems(items) || "-";
 
 const hoursAgo = (iso) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / 36e5) : 999);
 
@@ -156,10 +155,22 @@ function KeepSized() {
   return null;
 }
 
-export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi", fresh = {} }) {
+// Place names. Esri only publishes these up to zoom 13, so stop drawing them (instead of stretching
+// blurry tiles) once the map is closer than that.
+function RefLabels() {
+  const map = useMap();
+  const [z, setZ] = useState(map.getZoom());
+  useMapEvents({ zoomend: () => setZ(map.getZoom()) });
+  if (z > 14) return null;
+  return <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                    maxNativeZoom={13} maxZoom={16} />;
+}
+
+export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi", fresh = {}, onHelp, onStillThere }) {
   const tr = (k) => t(lang, k);
+  const fmt = (items) => fmtL(lang, items) || "-";
   const isNeed = mode === "need", isOffer = mode === "offer", isRuns = mode === "runs";
-  const openRuns = data.matches.filter((m) => m.status !== "delivered");
+  const openRuns = orderRuns([...data.matches], [...data.needs, ...data.matchedNeeds]);
   const doneRuns = data.matches.filter((m) => m.status === "delivered");
   const near = isNeed && pin ? nearestShelter(pin, data.shelters) : null;
   const reach = isOffer && pin
@@ -167,7 +178,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
     : 0;
 
   const shelterMarker = (s) => (
-    <Marker key={s.id} position={[s.lat, s.lng]} icon={shelterIcon} opacity={isOffer ? 0.45 : 1}>
+    <Marker key={s.id} position={[s.lat, s.lng]} icon={shelterIcon} opacity={isOffer ? 0.45 : 1} title={`${tr("lShelter")}: ${s.name}`}>
       <Popup>
         <b>{s.name}</b><br />
         {tr("beds")}: <b>{s.bedsFree}</b> / {s.bedsTotal}<br />
@@ -176,23 +187,27 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         {s.bedsConfirmed && hoursAgo(s.updatedAt) < 24
           ? <span className="fresh">{tr("bedsConfirmed")}</span>
           : <span className="warn">{tr("bedsUnconfirmed")}</span>}
-        {s.phone && <><br />{tr("phone")}: <a href={`tel:${s.phone}`}>{s.phone}</a></>}
+        {s.phone
+          ? <><br />{tr("phone")}: <a href={`tel:${s.phone}`}>{s.phone}</a></>
+          : city === "delhi" && <><br />{tr("shelterCall")}: <a href="tel:14461">14461</a></>}
+        <br /><a className="pop-act" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`}>{tr("route")}</a>
       </Popup>
     </Marker>
   );
   const offerMarker = (o) => (
-    <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon} opacity={isNeed ? 0.4 : 1}>
+    <Marker key={o.id} position={[o.lat, o.lng]} icon={offerIcon} opacity={isNeed ? 0.4 : 1} title={`${tr("offerPop")} ${(o.donorName || "").trim() || tr("donor")}`}>
       <Popup>
-        <b>{tr("offerPop")} {o.donorName || tr("donor")}</b>{o.sample && <span className="sampletag">{tr("sample")}</span>}<br />
+        <b>{tr("offerPop")} {(o.donorName || "").trim() || tr("donor")}</b>{o.sample && <span className="sampletag">{tr("sample")}</span>}<br />
         {tr("stillAvail")}: {fmt(o.items)}<br />
         {o.availableUntil && <>{tr("until")} {o.availableUntil}</>}
       </Popup>
     </Marker>
   );
   const needMarker = (n) => (
-    <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}>
+    <Marker key={n.id} position={[n.lat, n.lng]} icon={needIcon(n)} zIndexOffset={500 + (n.urgency || 0)}
+            title={`${tr("peopleN")(n.people)}, ${tr("levelName")(n.urgency || 0)}`}>
       <Popup>
-        <b>{n.people} {tr("needPop")}</b>{n.sample && <span className="sampletag">{tr("sample")}</span>}<br />
+        <b>{tr("peopleN")(n.people)} {tr("needPop")}</b>{n.emergency && <span className="lvl lvl-critical">{tr("emTag")}</span>}{n.sample && <span className="sampletag">{tr("sample")}</span>}<br />
         <span className={`lvl lvl-${level(n.urgency || 0)}`} title={`score ${n.urgency}/100`}>{tr("levelName")(n.urgency || 0)}</span>
         {n.urgencyWhy && n.urgencyWhy.length > 0 && (
           <div className="why">
@@ -202,7 +217,12 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         )}
         {n.reports > 1 && <div className="fresh">{tr("reports")(n.reports)}</div>}
         {fmt(n.items)}<br />
-        <i>{n.rawText || n.note}</i>
+        <i>{n.rawText || n.note}</i><br />
+        <a className="pop-act" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${n.lat},${n.lng}`}>{tr("route")}</a>
+        <div className="pop-btns">
+          {onHelp && <button type="button" className="pop-btn" onClick={() => onHelp(n)}>{tr("iCanHelp")}</button>}
+          {onStillThere && <button type="button" className="pop-btn alt" onClick={() => onStillThere(n)}>{tr("stillThere")}</button>}
+        </div>
       </Popup>
     </Marker>
   );
@@ -215,10 +235,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
         maxZoom={16}
       />
-      <TileLayer
-        url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
-        maxZoom={16}
-      />
+      <RefLabels />
       <Picker onPick={onPick} />
       <FlyTo focus={focus} />
       <KeepSized />
@@ -297,7 +314,10 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
         <Clustered items={data.needs} render={needMarker} icon="users" color={maxUrg} weight={(n) => n.people || 1} />
       )}
 
-      {pin && <Marker position={[pin.lat, pin.lng]} icon={pinIcon} zIndexOffset={2000} />}
+      {pin && (
+        <Marker position={[pin.lat, pin.lng]} icon={pinIcon} zIndexOffset={2000} draggable={!isRuns} title={tr("moveHint")}
+                eventHandlers={{ dragend: (e) => { const ll = e.target.getLatLng(); onPick({ lat: +ll.lat.toFixed(5), lng: +ll.lng.toFixed(5) }); } }} />
+      )}
     </MapContainer>
   );
 }

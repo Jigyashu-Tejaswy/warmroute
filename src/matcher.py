@@ -61,7 +61,7 @@ def _pair(need: dict, offer: dict, tries: int = 3) -> tuple[dict, dict, dict | N
 
 
 def match_offer(offer: dict) -> list[dict]:
-    needs = [n for n in db.nearby(offer["city"], offer["geohash"], "NEED#") if n["status"] == "open"]
+    needs = [n for n in db.nearby(offer["city"], offer["geohash"], "NEED#", rings=2) if n["status"] == "open"]
     for n in needs:
         n["_km"] = geo.distance_km(n["lat"], n["lng"], offer["lat"], offer["lng"])
     needs = sorted((n for n in needs if n["_km"] <= MAX_KM), key=lambda n: (-n["urgency"], n["_km"]))
@@ -77,7 +77,7 @@ def match_offer(offer: dict) -> list[dict]:
 
 
 def match_need(need: dict) -> list[dict]:
-    offers = [o for o in db.nearby(need["city"], need["geohash"], "OFFER#") if o["status"] == "open"]
+    offers = [o for o in db.nearby(need["city"], need["geohash"], "OFFER#", rings=2) if o["status"] == "open"]
     for o in offers:
         o["_km"] = geo.distance_km(o["lat"], o["lng"], need["lat"], need["lng"])
     offers = sorted((o for o in offers if o["_km"] <= MAX_KM), key=lambda o: o["_km"])

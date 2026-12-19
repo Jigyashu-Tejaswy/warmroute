@@ -12,7 +12,7 @@ conditional write on that version, so two matchers can never hand out the same b
 """
 DUP_KM = 0.2           # a report this close to an open one...
 DUP_HOURS = 2          # ...and this recent is merged into it instead of saved again
-EXPIRE_HOURS = 48      # an open need seen by only one reporter expires after this
+EXPIRE_HOURS = 12      # an open need nobody has re-confirmed (a second report, "still there") expires after this
 RATE_LIMIT = 30        # reports per device (IP) per 10 minutes
 import calendar
 import json
@@ -40,6 +40,10 @@ def table():
 def new_id() -> str:
     # time-ordered id: milliseconds + random suffix
     return f"{int(time.time() * 1000):013d}{uuid.uuid4().hex[:6]}"
+
+
+def ago_iso(minutes: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - float(minutes) * 60))
 
 
 def now_iso() -> str:
@@ -72,9 +76,11 @@ def hours_since(iso: str | None) -> float:
 
 
 def urgency_breakdown(people: int, has_children: bool, has_elderly: bool, temp_c: float | None = None,
-                      waited_h: float = 0.0) -> tuple[int, list[dict]]:
+                      waited_h: float = 0.0, emergency: bool = False) -> tuple[int, list[dict]]:
     """0 to 100, plus the reasons behind it so a volunteer can see why one report outranks another."""
     why = [{"k": "people", "v": int(people), "pts": min(int(people), 20) * 3}]
+    if emergency:
+        why.append({"k": "emergency", "pts": 60})
     if has_children:
         why.append({"k": "children", "pts": 15})
     if has_elderly:
@@ -87,8 +93,8 @@ def urgency_breakdown(people: int, has_children: bool, has_elderly: bool, temp_c
 
 
 def urgency_score(people: int, has_children: bool, has_elderly: bool, temp_c: float | None = None,
-                  waited_h: float = 0.0) -> int:
-    return urgency_breakdown(people, has_children, has_elderly, temp_c, waited_h)[0]
+                  waited_h: float = 0.0, emergency: bool = False) -> int:
+    return urgency_breakdown(people, has_children, has_elderly, temp_c, waited_h, emergency)[0]
 
 
 def _geo_pk(city: str, lat: float, lng: float) -> tuple[str, str]:
@@ -101,11 +107,11 @@ def _tonight_low(city: str) -> float | None:
     return weather.get("lowC") if weather else None
 
 
-def find_duplicate(city: str, gh: str, lat: float, lng: float) -> dict | None:
-    """An open need within DUP_KM and DUP_HOURS of this spot, if any."""
+def find_duplicate(city: str, gh: str, lat: float, lng: float, window_h: float = DUP_HOURS) -> dict | None:
+    """An open need within DUP_KM of this spot, last seen within window_h hours, if any."""
     best = None
     for n in nearby(city, gh, "NEED#"):
-        if n.get("status") != "open" or hours_since(n.get("createdAt")) > DUP_HOURS:
+        if n.get("status") != "open" or hours_since(n.get("lastSeenAt") or n.get("createdAt")) > window_h:
             continue
         d = geo.distance_km(lat, lng, n["lat"], n["lng"])
         if d <= DUP_KM and (best is None or d < best[0]):
@@ -121,16 +127,18 @@ def merge_need(existing: dict, data: dict) -> dict | None:
     people = max(existing.get("people", 1), data.get("people", 1))
     kids = existing.get("hasChildren", False) or bool(data.get("hasChildren"))
     old = existing.get("hasElderly", False) or bool(data.get("hasElderly"))
-    u, why = urgency_breakdown(people, kids, old, _tonight_low(existing["city"]), hours_since(existing.get("createdAt")))
+    emergency = bool(existing.get("emergency")) or bool(data.get("emergency"))
+    u, why = urgency_breakdown(people, kids, old, _tonight_low(existing["city"]), hours_since(existing.get("createdAt")),
+                               emergency)
     ver = existing.get("ver", 0)
     try:
         resp = table().update_item(
             Key={"PK": existing["PK"], "SK": existing["SK"]},
             UpdateExpression="SET #i = :i, people = :p, hasChildren = :c, hasElderly = :e, urgency = :u, "
-                             "urgencyWhy = :w, GSI1SK = :g, reports = if_not_exists(reports, :one) + :one, ver = :nv",
+                             "urgencyWhy = :w, emergency = :em, lastSeenAt = :seen, GSI1SK = :g, reports = if_not_exists(reports, :one) + :one, ver = :nv",
             ConditionExpression="#s = :open AND (attribute_not_exists(ver) OR ver = :ov)",
             ExpressionAttributeNames={"#i": "items", "#s": "status"},
-            ExpressionAttributeValues=to_ddb({":i": items, ":p": people, ":c": kids, ":e": old, ":u": u, ":w": why,
+            ExpressionAttributeValues=to_ddb({":i": items, ":p": people, ":c": kids, ":e": old, ":u": u, ":w": why, ":em": emergency, ":seen": now_iso(),
                                               ":g": f"{100 - u:03d}#{existing['id']}", ":one": 1, ":open": "open",
                                               ":ov": ver, ":nv": ver + 1}),
             ReturnValues="ALL_NEW",
@@ -144,22 +152,28 @@ def merge_need(existing: dict, data: dict) -> dict | None:
 
 def put_need(city: str, data: dict) -> dict:
     pk, gh = _geo_pk(city, data["lat"], data["lng"])
-    dup = find_duplicate(city, gh, data["lat"], data["lng"])
+    # A "still there" confirmation may match a need that has been quiet for hours; an ordinary new report only merges within DUP_HOURS.
+    dup = find_duplicate(city, gh, data["lat"], data["lng"], EXPIRE_HOURS if data.get("confirm") else DUP_HOURS)
     if dup:
         merged = merge_need(dup, data)
         if merged:
             return merged
     nid = new_id()
+    emergency = bool(data.get("emergency", False))
+    # Seeded demo data can be back-dated so the map shows a believable evening, never real reports.
+    created = ago_iso(data["ageMinutes"]) if data.get("sample") and data.get("ageMinutes") else now_iso()
     urgency, why = urgency_breakdown(data.get("people", 1), data.get("hasChildren", False),
-                                     data.get("hasElderly", False), _tonight_low(city))
+                                     data.get("hasElderly", False), _tonight_low(city),
+                                     hours_since(created), emergency)
     item = {
         "PK": pk, "SK": f"NEED#{nid}", "type": "NEED", "id": nid, "city": city, "geohash": gh,
         "lat": data["lat"], "lng": data["lng"], "items": data.get("items", {}),
         "people": data.get("people", 1), "hasChildren": data.get("hasChildren", False),
         "hasElderly": data.get("hasElderly", False), "note": data.get("note", ""),
         "rawText": data.get("rawText", ""), "urgency": urgency, "urgencyWhy": why, "reports": 1, "ver": 0,
+        "emergency": emergency,
         "sample": bool(data.get("sample", False)),  # seeded demo data, labelled as such in the app
-        "status": "open", "createdAt": now_iso(),
+        "status": "open", "createdAt": created, "lastSeenAt": created,
         "GSI1PK": f"CITY#{city}#NEED#open", "GSI1SK": f"{100 - urgency:03d}#{nid}",
     }
     table().put_item(Item=to_ddb(item))
@@ -169,11 +183,11 @@ def put_need(city: str, data: dict) -> dict:
 def put_offer(city: str, data: dict) -> dict:
     oid = new_id()
     pk, gh = _geo_pk(city, data["lat"], data["lng"])
-    created = now_iso()
+    created = ago_iso(data["ageMinutes"]) if data.get("sample") and data.get("ageMinutes") else now_iso()
     item = {
         "PK": pk, "SK": f"OFFER#{oid}", "type": "OFFER", "id": oid, "city": city, "geohash": gh,
         "lat": data["lat"], "lng": data["lng"], "items": data.get("items", {}),
-        "donorName": data.get("donorName", ""), "donorContact": data.get("donorContact", ""),
+        "donorName": str(data.get("donorName", "")).strip()[:40], "donorContact": data.get("donorContact", ""),
         "availableUntil": data.get("availableUntil", ""), "note": data.get("note", ""),
         "rawText": data.get("rawText", ""), "status": "open", "createdAt": created, "ver": 0,
         "sample": bool(data.get("sample", False)),
@@ -262,10 +276,10 @@ def by_gsi(gsi1pk: str, limit: int = 200, ascending: bool = True) -> list[dict]:
     return from_ddb(resp.get("Items", []))
 
 
-def nearby(city: str, gh: str, sk_prefix: str) -> list[dict]:
-    """Items of one type in a geohash cell and its 8 neighbours."""
+def nearby(city: str, gh: str, sk_prefix: str, rings: int = 1) -> list[dict]:
+    """Items of one type in a geohash cell and the cells around it (rings=2 covers the full 8 km match radius)."""
     out = []
-    for cell in geo.neighbours(gh):
+    for cell in geo.neighbours(gh, rings):
         resp = table().query(
             KeyConditionExpression=Key("PK").eq(f"CITY#{city}#GEO#{cell}") & Key("SK").begins_with(sk_prefix)
         )
@@ -301,7 +315,7 @@ def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str =
     if not match:
         return None
     match = from_ddb(match)
-    if match.get("status") == "delivered":
+    if match.get("status") in ("delivered", "failed"):
         return match
     promised = match.get("items", {})
     given = {k: max(0, min(int(v), promised[k])) for k, v in (delivered or {}).items() if k in promised} or promised
@@ -310,9 +324,10 @@ def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str =
         table().update_item(
             Key={"PK": match["PK"], "SK": "META"},
             UpdateExpression="SET #s = :s, deliveredAt = :t, deliveredItems = :d, deliveredBy = :v",
-            ConditionExpression="#s <> :s",
+            ConditionExpression="#s IN (:r, :p)",
             ExpressionAttributeNames={"#s": "status"},
-            ExpressionAttributeValues=to_ddb({":s": "delivered", ":t": when, ":d": given, ":v": volunteer[:40]}),
+            ExpressionAttributeValues=to_ddb({":s": "delivered", ":t": when, ":d": given, ":v": volunteer[:40],
+                                              ":r": "reserved", ":p": "in_progress"}),
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
@@ -327,17 +342,82 @@ def deliver_match(match_id: str, delivered: dict | None = None, volunteer: str =
     return match
 
 
-def allow_report(ip: str) -> bool:
-    """Simple per-device rate limit for anonymous reports (RATE_LIMIT per 10 minutes)."""
+def start_match(match_id: str, volunteer: str = "") -> dict | None:
+    """A volunteer claims a run ("I'm on it") so two people don't drive the same one."""
+    key = {"PK": f"MATCH#{match_id}", "SK": "META"}
+    try:
+        resp = table().update_item(
+            Key=key, UpdateExpression="SET #s = :s, startedBy = :v, startedAt = :t",
+            ConditionExpression="#s = :r", ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues=to_ddb({":s": "in_progress", ":r": "reserved", ":v": volunteer.strip()[:40],
+                                              ":t": now_iso()}),
+            ReturnValues="ALL_NEW")
+        return from_ddb(resp["Attributes"])
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        found = table().get_item(Key=key).get("Item")
+        return from_ddb(found) if found else None  # already claimed or finished: caller sees the current state
+
+
+def _give_back(item: dict, items: dict) -> dict:
+    """Transaction step: put reserved stock back on a need or offer and reopen it."""
+    merged = dict(item.get("items", {}))
+    for k, v in items.items():
+        merged[k] = merged.get(k, 0) + v
+    ver = item.get("ver", 0)
+    return {"Update": {
+        "TableName": table().name, "Key": {"PK": item["PK"], "SK": item["SK"]},
+        "UpdateExpression": "SET #i = :i, #s = :open, GSI1PK = :g, ver = :nv, lastSeenAt = :seen",
+        "ConditionExpression": "attribute_not_exists(ver) OR ver = :ov",
+        "ExpressionAttributeNames": {"#i": "items", "#s": "status"},
+        "ExpressionAttributeValues": to_ddb({":i": merged, ":open": "open", ":g": f"CITY#{item['city']}#{item['type']}#open",
+                                             ":ov": ver, ":nv": ver + 1, ":seen": now_iso()}),
+    }}
+
+
+def fail_match(match_id: str, reason: str = "", volunteer: str = "") -> dict | None:
+    """Volunteer could not deliver (people moved, not found). Stock goes back and the need reopens."""
+    key = {"PK": f"MATCH#{match_id}", "SK": "META"}
+    found = table().get_item(Key=key).get("Item")
+    if not found:
+        return None
+    match = from_ddb(found)
+    if match.get("status") not in ("reserved", "in_progress"):
+        return match
+    steps = [{"Update": {
+        "TableName": table().name, "Key": to_ddb(key),
+        "UpdateExpression": "SET #s = :f, failReason = :why, failedBy = :v, failedAt = :t",
+        "ConditionExpression": "#s IN (:r, :p)", "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": to_ddb({":f": "failed", ":why": reason.strip()[:80], ":v": volunteer.strip()[:40],
+                                             ":t": now_iso(), ":r": "reserved", ":p": "in_progress"}),
+    }}]
+    for sk, spot in ((f"NEED#{match['needId']}", match["drop"]), (f"OFFER#{match['offerId']}", match["pickup"])):
+        gh = geo.encode(spot["lat"], spot["lng"])
+        item = table().get_item(Key={"PK": f"CITY#{match['city']}#GEO#{gh}", "SK": sk}).get("Item")
+        if item:
+            steps.append(_give_back(from_ddb(item), match["items"]))
+    try:
+        table().meta.client.transact_write_items(TransactItems=steps)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in ("TransactionCanceledException", "ConditionalCheckFailedException"):
+            return from_ddb(table().get_item(Key=key)["Item"])
+        raise
+    return match | {"status": "failed", "failReason": reason.strip()[:80]}
+
+
+def allow_report(ip: str, kind: str = "report", limit: int = RATE_LIMIT) -> bool:
+    """Simple per-device rate limit (RATE_LIMIT reports, or `limit` actions, per 10 minutes)."""
     if not ip:
         return True
     bucket = int(time.time() // 600)
+    pk = f"RATE#{ip}" if kind == "report" else f"RATE#{kind}#{ip}"
     try:
         table().update_item(
-            Key={"PK": f"RATE#{ip}", "SK": str(bucket)},
+            Key={"PK": pk, "SK": str(bucket)},
             UpdateExpression="SET expiresAt = :exp ADD n :one",
             ConditionExpression="attribute_not_exists(n) OR n < :lim",
-            ExpressionAttributeValues={":one": 1, ":lim": RATE_LIMIT, ":exp": (bucket + 2) * 600},
+            ExpressionAttributeValues={":one": 1, ":lim": limit, ":exp": (bucket + 2) * 600},
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
@@ -363,7 +443,8 @@ def rescore_open_needs(city: str, low_c: float | None) -> int:
     changed = 0
     for need in by_gsi(f"CITY#{city}#NEED#open", limit=1000):
         waited = hours_since(need.get("createdAt"))
-        if waited >= EXPIRE_HOURS and need.get("reports", 1) <= 1:
+        quiet = hours_since(need.get("lastSeenAt") or need.get("createdAt"))
+        if quiet >= EXPIRE_HOURS:
             try:
                 ver = need.get("ver", 0)
                 table().update_item(
@@ -380,7 +461,7 @@ def rescore_open_needs(city: str, low_c: float | None) -> int:
                     raise
             continue
         u, why = urgency_breakdown(need.get("people", 1), need.get("hasChildren", False),
-                                   need.get("hasElderly", False), low_c, waited)
+                                   need.get("hasElderly", False), low_c, waited, bool(need.get("emergency")))
         if u == need.get("urgency") and why == need.get("urgencyWhy"):
             continue
         table().update_item(
