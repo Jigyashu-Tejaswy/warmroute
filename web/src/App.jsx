@@ -7,6 +7,7 @@ import { t } from "./i18n.js";
 import { CITIES, cityName } from "./cities.js";
 import { Icon } from "./icons.jsx";
 import { fmtItems } from "./demo.js";
+import Menu from "./Menu.jsx";
 
 const EMPTY = { needs: [], matchedNeeds: [], offers: [], shelters: [], matches: [] };
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
@@ -64,6 +65,7 @@ export default function App() {
   const weather = useWeather(city);
   const tr = (k) => t(lang, k);
   const [toasts, setToasts] = useState([]);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [fresh, setFresh] = useState({});
   const seen = useRef(null);
 
@@ -127,6 +129,7 @@ export default function App() {
   return (
     <div className={`app lang-${lang}`}>
       <header className="top">
+        <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={tr("menu")}><Icon name="menu" size={22} /></button>
         <div className="brand">
           <span className="logo"><Icon name="snowflake" size={22} className="flake" /> WarmRoute</span>
           <span className="tag">{tr("tagline")}</span>
@@ -144,7 +147,10 @@ export default function App() {
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "hi" ? "on" : ""} onClick={() => setLang("hi")}>हिं</button>
         </div>
+        <a href="tel:112" className="sos-btn" aria-label="112"><Icon name="phone" size={14} /> SOS</a>
       </header>
+      <Menu open={menuOpen} onClose={() => setMenuOpen(false)} lang={lang} setLang={setLang} city={city} setCity={setCity}
+            tab={tab} setTab={(k) => { setTab(k); setSelectedRun(null); }} openRuns={openRuns} />
 
       {DEMO && <div className="demo">{tr("demo")}</div>}
       {error && <div className="error">{error}</div>}
@@ -170,15 +176,15 @@ export default function App() {
           </div>
 
           <div className="sosbar">
-            <div className="sos-head"><Icon name="alert" size={15} /> {tr("sos")}</div>
+            <div className="sos-head"><Icon name="alert" size={15} /> <span className="sos-long">{tr("sos")}</span><span className="sos-short">{tr("sosShort")}</span></div>
             <div className="sos-line">
-              <a href="tel:112" className="call"><Icon name="phone" size={13} /> 112</a>
+              <a href="tel:112" className="call"><Icon name="phone" size={13} /> 112 <small className="sos-short">{tr("s112")}</small></a>
               <span className="sos-label">{tr("n112")}</span>
               <a className="src" href="https://112.gov.in/" target="_blank" rel="noreferrer" title="112.gov.in"><Icon name="external" size={12} /></a>
             </div>
             {city === "delhi" && (
               <div className="sos-line">
-                <a href="tel:14461" className="call alt"><Icon name="phone" size={13} /> 14461</a>
+                <a href="tel:14461" className="call alt"><Icon name="phone" size={13} /> 14461 <small className="sos-short">{tr("s14461")}</small></a>
                 <span className="sos-label">{tr("n14461")}</span>
                 <a className="src" href="https://delhishelterboard.in/" target="_blank" rel="noreferrer" title="delhishelterboard.in"><Icon name="external" size={12} /></a>
               </div>
@@ -213,7 +219,7 @@ export default function App() {
           </div>
           <div className="legend">
             {tab === "need" && <>
-              <span><i className="lg need" /> {tr("lNeed")}</span>
+              <span><i className="lg need" /> {tr("lNeed")} <em className="lg-long">{tr("lNeedKey")}</em></span>
               <span><i className="lg shelter" /> {tr("lShelter")}</span>
               <span><i className="line blue" /> {tr("lNearest")}</span>
               <span className="faint"><i className="lg offer" /> {tr("lOffer")}</span>
@@ -233,6 +239,16 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {/* Phone bottom navigation */}
+      <nav className="bottomnav">
+        <button className={tab === "need" ? "on" : ""} onClick={() => { setTab("need"); setSelectedRun(null); }}><Icon name="report" size={20} /><span>{tr("tabNeed")}</span></button>
+        <button className={tab === "offer" ? "on" : ""} onClick={() => { setTab("offer"); setSelectedRun(null); }}><Icon name="package" size={20} /><span>{tr("tabOffer")}</span></button>
+        <button className={tab === "runs" ? "on" : ""} onClick={() => setTab("runs")}>
+          <Icon name="truck" size={20} /><span>{tr("tabRuns")}</span>{openRuns > 0 && <em>{openRuns}</em>}
+        </button>
+        <button onClick={() => setMenuOpen(true)}><Icon name="menu" size={20} /><span>{tr("menu")}</span></button>
+      </nav>
     </div>
   );
 }

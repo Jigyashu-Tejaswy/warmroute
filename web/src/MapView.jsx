@@ -104,8 +104,11 @@ function FitOnce({ data, city }) {
       .filter((p) => inCity(city, p))
       .map((p) => [p.lat, p.lng]);
     if (pts.length < 2) return;
-    map.fitBounds(L.latLngBounds(pts).pad(0.08), { maxZoom: 14 });
-    if (map.getZoom() < 12) map.setZoom(12);
+    // The container may have just been laid out (phones): measure it first, then pick a city-level zoom.
+    map.invalidateSize();
+    const b = L.latLngBounds(pts).pad(0.08);
+    const z = Math.max(12, Math.min(14, map.getBoundsZoom(b)));
+    map.setView(b.getCenter(), z, { animate: false });
     done.current = true;
   }, [data, map]);
   return null;
@@ -141,6 +144,18 @@ function runsAt(runs, m, end, onlyId) {
 }
 
 // One map, three lenses: the active tab decides what stands out and what fades.
+// Keep Leaflet's idea of the map size in step with the layout (rotation, panel resize, mobile toolbars).
+function KeepSized() {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
 export default function MapView({ data, pin, onPick, focus, lang, mode = "need", selectedRun, onSelectRun, city = "delhi", fresh = {} }) {
   const tr = (k) => t(lang, k);
   const isNeed = mode === "need", isOffer = mode === "offer", isRuns = mode === "runs";
@@ -206,6 +221,7 @@ export default function MapView({ data, pin, onPick, focus, lang, mode = "need",
       />
       <Picker onPick={onPick} />
       <FlyTo focus={focus} />
+      <KeepSized />
       <FitOnce data={data} city={city} />
 
       {/* Runs lens: only delivery runs, numbered like the list; the selected one stands out. */}
