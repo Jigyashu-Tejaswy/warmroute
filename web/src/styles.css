@@ -31,6 +31,7 @@ body {
 /* Layout */
 .body { flex: 1; display: flex; min-height: 0; }
 .panel { width: 400px; max-width: 46vw; background: #fff; border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow-y: auto; box-shadow: 2px 0 12px rgba(13,34,56,0.06); z-index: 2; }
+.panel > * { flex-shrink: 0; }
 .mapwrap { flex: 1; position: relative; }
 .map { height: 100%; width: 100%; cursor: crosshair; }
 .leaflet-container { font: inherit; }
