@@ -445,7 +445,8 @@ def rescore_open_needs(city: str, low_c: float | None) -> int:
     for need in by_gsi(f"CITY#{city}#NEED#open", limit=1000):
         waited = hours_since(need.get("createdAt"))
         quiet = hours_since(need.get("lastSeenAt") or need.get("createdAt"))
-        if quiet >= EXPIRE_HOURS:
+        # Labelled demo data stays on the map; only real reports expire when nobody re-confirms them.
+        if quiet >= EXPIRE_HOURS and not need.get("sample"):
             try:
                 ver = need.get("ver", 0)
                 table().update_item(

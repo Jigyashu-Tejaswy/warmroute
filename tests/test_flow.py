@@ -174,6 +174,16 @@ def test_stale_single_report_expires(app):
     assert m["needs"] == []
 
 
+def test_sample_demo_needs_do_not_expire(app):
+    api, db, _ = app
+    _, n = call(api, "POST", "/needs", {"city": "delhi", "lat": 28.5640, "lng": 77.2340, "items": {"blanket": 2}, "people": 2, "sample": True})
+    db.table().update_item(Key={"PK": f"CITY#delhi#GEO#{n['geohash']}", "SK": f"NEED#{n['id']}"},
+                           UpdateExpression="SET createdAt = :t, lastSeenAt = :t", ExpressionAttributeValues={":t": "2020-01-01T00:00:00Z"})
+    db.rescore_open_needs("delhi", None)
+    _, m = call(api, "GET", "/map", qs={"city": "delhi"})
+    assert len(m["needs"]) == 1
+
+
 def test_rate_limit(app):
     api, db, _ = app
     assert all(db.allow_report("1.2.3.4") for _ in range(db.RATE_LIMIT))
