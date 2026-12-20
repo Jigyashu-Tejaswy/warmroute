@@ -6,7 +6,7 @@ WarmRoute connects the people who *see* someone sleeping out in the cold with th
 
 - **Live app:** https://main.d3ajb2txbisviy.amplifyapp.com
 - **Live API:** [GET /map?city=delhi](https://zczilzh5m9.execute-api.ap-south-1.amazonaws.com/map?city=delhi) returns tonight's open needs, offers, shelters, matches and weather as JSON. Base URL: `https://zczilzh5m9.execute-api.ap-south-1.amazonaws.com` (the bare URL has no page of its own; see [API](#api) for every route).
-- **Demo video (3 min):** _link added at submission_
+- **Demo video (3 min):** https://youtu.be/iZQQOOEdhV0
 - Built for **WeMakeDevs Winter Hacks × AWS Builder Center** (Dec 2026)
 
 ### Screenshots
