@@ -6,7 +6,37 @@ WarmRoute connects the people who *see* someone sleeping out in the cold with th
 
 - **Live app:** https://main.d3ajb2txbisviy.amplifyapp.com
 - **Live API:** [GET /map?city=delhi](https://zczilzh5m9.execute-api.ap-south-1.amazonaws.com/map?city=delhi) returns tonight's open needs, offers, shelters, matches and weather as JSON. Base URL: `https://zczilzh5m9.execute-api.ap-south-1.amazonaws.com` (the bare URL has no page of its own; see [API](#api) for every route).
+- **Demo video (3 min):** _link added at submission_
 - Built for **WeMakeDevs Winter Hacks × AWS Builder Center** (Dec 2026)
+
+### Screenshots
+
+| Report (Hinglish in, chips out) | Emergency wording puts 112 first |
+| --- | --- |
+| ![Report tab: Hinglish text parsed into editable chips](docs/report.png) | ![Emergency card with Call 112 now](docs/emergency.png) |
+
+![Runs tab: ranked deliveries, combined route, impact panel](docs/runs.png)
+
+### Highlights
+
+- **Report in any language.** Hinglish, Hindi or English text (or voice in the browser). The app shows what it understood, and the reporter can fix any count with one tap.
+- **Safety first.** Emergency wording ("behosh", "saans nahi", "not breathing") puts a one-tap **Call 112** first.
+- **Matches itself.** A DynamoDB Stream triggers a matcher Lambda; every match is a single transaction, so stock is never promised twice.
+- **Runs, not lists.** Volunteers get a ranked pick-up and drop-off with a Google Maps route, "I'm on it", "Couldn't deliver", and a combined route when drops share a pickup.
+- **Cold-night autopilot.** An hourly Lambda reads the forecast and raises urgency as the night gets colder.
+- **Honest by design.** Demo data is labelled SAMPLE, shelter counts say when they were last confirmed, and the AI limitation is stated below.
+- **Hindi and English** throughout, phone and tablet layouts, keyboard and screen-reader support.
+
+### Try it in 60 seconds
+
+Open the [live app](https://main.d3ajb2txbisviy.amplifyapp.com), keep Delhi selected and:
+
+1. **Report:** search `Moolchand flyover`, pick the result, type `6 log flyover ke neeche, 2 bachche, kambal chahiye`, and press *Report need*.
+2. **Emergency:** type `ek aadmi behosh pada hai, saans nahi le raha` and watch the red *Call 112 now* card appear (don't submit it).
+3. **Give help:** open *Give help*, search `Hauz Khas`, type `20 blankets and 10 food packets, tonight till 11 pm`, and press *Offer help*.
+4. **Runs:** open *Runs*. The new run is on top with a Google Maps route. Press *Mark delivered* and watch *Impact so far* update.
+
+The Delhi data you start with is sample data, labelled as such. Anything you report yourself is real in the database, so please use test wording.
 
 ## One person, one winter night
 
@@ -21,6 +51,20 @@ WarmRoute closes that gap in under a minute:
 1. Shabnam types *"6 log flyover ke neeche, 2 bachche, kambal chahiye"* and drops a pin.
 2. The RWA types *"15 razai, aaj raat 11 baje tak"* and drops their pin.
 3. WarmRoute matches them automatically, ranks by urgency (children, elderly, temperature) and distance, and shows a volunteer the run: pick up here, drop there, Google Maps route, *Mark delivered*.
+
+### How a night works
+
+```mermaid
+flowchart LR
+  A[Reporter<br/>sees a family in the cold] -->|types in Hinglish, drops a pin| B[Need<br/>urgency scored]
+  C[Donor<br/>has blankets and food] -->|offers items and a time| D[Offer]
+  B --> E{Matcher<br/>within 8 km}
+  D --> E
+  E -->|one transaction| F[Run<br/>pick up, drop, route]
+  F -->|I'm on it| G[Volunteer on the way]
+  G -->|Mark delivered| H[Delivered<br/>impact updates]
+  G -->|Couldn't deliver| I[Stock returned,<br/>need reopens]
+```
 
 ### Who uses it
 
@@ -91,9 +135,10 @@ Shelters are loaded by the seed script (and, later, a caretaker login); there is
 
 ## Run it yourself
 
-Prerequisites: AWS CLI, AWS SAM CLI.
+Prerequisites: AWS CLI, AWS SAM CLI, Python 3.12, Node 20+. Deploy to `ap-south-1` (Mumbai) or any region where DynamoDB Streams and HTTP APIs are available.
 
 ```bash
+sam build
 sam deploy --region ap-south-1 --stack-name warmroute --resolve-s3 \
   --capabilities CAPABILITY_IAM --parameter-overrides BedrockModelId=amazon.nova-lite-v1:0
 python3 scripts/seed.py <ApiUrl>          # real DUSIB shelter names, sample needs and offers (needs the AWS CLI; loads shelters through the Lambda)
@@ -120,11 +165,42 @@ echo "VITE_API_URL=<ApiUrl>" > .env && npm run build   # build against the live 
 
 Deploy `web/dist` to Amplify Hosting (*Deploy without Git*).
 
+## What is real and what is sample
+
+| | Status |
+| --- | --- |
+| Backend (API, matcher, autopilot, transactions, rate limits) | Deployed on AWS and used by the live app |
+| Weather and tonight's low | Real, from Open-Meteo, refreshed hourly |
+| Shelter names | Real DUSIB names; bed counts are approximate and marked *unconfirmed* |
+| Delhi needs, offers and the first deliveries | **Sample data**, labelled SAMPLE in the app |
+| Needs you report yourself | Stored for real in DynamoDB |
+| Parsing | Rules-based Hinglish and Hindi parser (Bedrock Nova is wired in but blocked on our account) |
+| Lucknow, Patna, Chandigarh | Forecast and autopilot work; no demo data or shelter list yet |
+
+## Known limitations
+
+- **No login yet.** Volunteer actions (*I'm on it*, *Mark delivered*) are rate-limited but anonymous. The next step is Amazon Cognito with volunteer and shelter-caretaker roles.
+- **Bedrock is off in the demo.** The rules parser handles common spellings of Hinglish words but can't cover every variant, which is why every report shows an editable "We understood" box. Bedrock Nova would handle unseen spellings.
+- **Reports are not verified.** Duplicate merging, expiry, rate limits and the 8 km distance rule reduce noise, and a failed run returns the stock, but a volunteer is still the final check.
+- **Map data is exact.** Volunteers need the real pin, so public coordinates are not rounded. Donor phone numbers are never returned.
+- **Not a replacement for emergency services.** The app tells people to call 112 first.
+
+## Project layout
+
+```
+src/           Lambda code: api.py, matcher.py, report_parser.py, db.py, weather.py, geo.py
+web/           React + Vite + Leaflet app (web/src: App, ReportForm, RunList, MapView, i18n)
+scripts/       seed.py: loads shelters, sample needs, offers and runs
+tests/         end-to-end tests with DynamoDB mocked by moto (30 tests)
+template.yaml  AWS SAM template: API, Lambdas, table, stream, schedule
+```
+
 ## Roadmap
 
+- **Amazon Cognito login** for volunteers and shelter caretakers (replaces anonymous run actions)
 - **Voice reports** in Hindi with Amazon Transcribe, for reporters who can't type easily
 - **Volunteer alerts:** SNS / WhatsApp push when the autopilot raises a cold-night alert
-- **Shelter caretaker login** to confirm bed counts each evening
+- **Shelter caretaker confirmations** of bed counts each evening
 - **Volunteer verification** of anonymous reports, and a "picked up" step between reserved and delivered
 - **Bengaluru and Hyderabad** in a monsoon / flood-relief mode (same matching, different triggers)
 - Partner pilot with a Delhi night-run volunteer group
